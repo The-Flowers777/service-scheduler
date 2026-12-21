@@ -20,6 +20,7 @@ export default function RootLayout() {
       <SQLiteProvider databaseName="service_scheduler.db" onInit={async (db) => { await runMigrations(db); await ensureSeedData(db); }}>
         <StatusBar style="light" />
         <Stack screenOptions={screenOptions}>
+          <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="appointment/new" options={{ title: '记预约' }} />
           <Stack.Screen name="appointment/[id]" options={{ title: '预约详情' }} />
