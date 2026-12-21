@@ -1,19 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { Alert, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import Slider from '@react-native-community/slider';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Card, Chip, Field, PrimaryButton, Row, Screen, SectionTitle } from '../../src/components/ui.tsx';
 import { createAppointment } from '../../src/dao/appointments.ts';
 import { createCustomer, findCustomerByPhone } from '../../src/dao/customers.ts';
 import { listServiceTypes } from '../../src/dao/serviceTypes.ts';
 import type { AppointmentMode, ServiceType } from '../../src/db/types.ts';
 import { parseQuickText } from '../../src/domain/parser.ts';
-import { colors } from '../../src/theme.ts';
+import { DATE_CHIPS, TIME_CHIPS, PLAN_MIN, PLAN_MAX, PLAN_DEFAULT } from '../../src/domain/options.ts';
+import { colors, spacing } from '../../src/theme.ts';
 import { DAY_MS, startOfDay, timeAt } from '../../src/utils/date.ts';
 import { yuanToCents } from '../../src/utils/money.ts';
 
-const DATE_CHIPS = ['今天', '明天', '后天'];
-const TIME_CHIPS = [{ label: '09:00', h: 9, m: 0 }, { label: '14:00', h: 14, m: 0 }, { label: '19:00', h: 19, m: 0 }];
+function fmtTime(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
 
 export default function NewAppointmentScreen() {
   const db = useSQLiteContext();
@@ -22,10 +26,10 @@ export default function NewAppointmentScreen() {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [dateOffset, setDateOffset] = useState(0);
-  const [hour, setHour] = useState(9);
+  const [hour, setHour] = useState(6);
   const [minute, setMinute] = useState(0);
   const [mode, setMode] = useState<AppointmentMode>('single');
-  const [planCount, setPlanCount] = useState('3');
+  const [planCount, setPlanCount] = useState(PLAN_DEFAULT);
   const [price, setPrice] = useState('');
   const [note, setNote] = useState('');
   const [types, setTypes] = useState<ServiceType[]>([]);
@@ -50,6 +54,20 @@ export default function NewAppointmentScreen() {
       setAddress(customer.address ?? '');
     });
   }, [db, phone]);
+
+  const openTimePicker = () => {
+    DateTimePickerAndroid.open({
+      mode: 'time',
+      value: new Date(timeAt(Date.now(), hour, minute)),
+      is24Hour: true,
+      onChange: (event, date) => {
+        if (event.type === 'set' && date) {
+          setHour(date.getHours());
+          setMinute(date.getMinutes());
+        }
+      },
+    });
+  };
 
   const onParse = async () => {
     if (!quickText.trim()) return;
@@ -87,8 +105,8 @@ export default function NewAppointmentScreen() {
       service_type_name: type?.name ?? '未分类',
       mode,
       start_at: startAt,
-      end_at: mode === 'multi' ? startAt + (Math.max(1, Number(planCount) || 1) - 1) * DAY_MS : null,
-      plan_count: mode === 'multi' ? Math.max(1, Number(planCount) || 1) : 1,
+      end_at: mode === 'multi' ? startAt + (planCount - 1) * DAY_MS : null,
+      plan_count: mode === 'multi' ? planCount : 1,
       price_cents: yuanToCents(Number(price) || 0),
       note: note.trim() || null,
     });
@@ -99,7 +117,7 @@ export default function NewAppointmentScreen() {
     <Screen title="记预约">
       <Card>
         <Text style={styles.sub}>一句话速填（通话时粘贴或手打）</Text>
-        <Field label="例如：张姐 明天下午三点 望京SOHO 理疗两小时" value={quickText} onChangeText={setQuickText} multiline />
+        <Field label="例如：张姐 明天下午三点 望京SOHO 输液两小时" value={quickText} onChangeText={setQuickText} multiline />
         <PrimaryButton title="智能填充" onPress={() => { void onParse(); }} disabled={!quickText.trim()} />
       </Card>
 
@@ -116,8 +134,11 @@ export default function NewAppointmentScreen() {
           {DATE_CHIPS.map((label, idx) => <Chip key={label} label={label} selected={dateOffset === idx} onPress={() => setDateOffset(idx)} />)}
         </Row>
         <Row>
-          {TIME_CHIPS.map((t) => <Chip key={t.label} label={t.label} selected={hour === t.h && minute === t.m} onPress={() => { setHour(t.h); setMinute(t.m); }} />)}
+          {TIME_CHIPS.map((t) => <Chip key={t.label} label={t.label} selected={hour === t.hour && minute === t.minute} onPress={() => { setHour(t.hour); setMinute(t.minute); }} />)}
         </Row>
+        <TouchableOpacity onPress={openTimePicker} style={styles.timePicker}>
+          <Text style={styles.timePickerText}>自定义时间　{fmtTime(hour, minute)}　›</Text>
+        </TouchableOpacity>
       </Card>
 
       <SectionTitle>地点与服务</SectionTitle>
@@ -132,7 +153,22 @@ export default function NewAppointmentScreen() {
           <Chip label="单次" selected={mode === 'single'} onPress={() => setMode('single')} />
           <Chip label="多天多次" selected={mode === 'multi'} onPress={() => setMode('multi')} />
         </Row>
-        {mode === 'multi' ? <Field label="连续天数 / 次数（2-9）" value={planCount} onChangeText={setPlanCount} keyboardType="numeric" /> : null}
+        {mode === 'multi' ? (
+          <View style={styles.sliderBox}>
+            <Text style={styles.sliderLabel}>连续天数 / 次数：{planCount} 天（{PLAN_MIN}–{PLAN_MAX}）</Text>
+            <Slider
+              minimumValue={PLAN_MIN}
+              maximumValue={PLAN_MAX}
+              step={1}
+              value={planCount}
+              onValueChange={(v) => setPlanCount(Math.round(v))}
+              minimumTrackTintColor={colors.primary}
+              maximumTrackTintColor={colors.border}
+              thumbTintColor={colors.primary}
+              style={styles.slider}
+            />
+          </View>
+        ) : null}
         <Field label="单价（元）" value={price} onChangeText={setPrice} keyboardType="numeric" />
         <Field label="备注" value={note} onChangeText={setNote} multiline />
       </Card>
@@ -146,6 +182,11 @@ export default function NewAppointmentScreen() {
 const styles = StyleSheet.create({
   sub: { color: colors.text, fontSize: 15, fontWeight: '600', marginBottom: 12 },
   hint: { color: colors.success, fontSize: 13, marginBottom: 8 },
+  timePicker: { alignSelf: 'flex-start', paddingVertical: 8, marginTop: spacing.xs },
+  timePickerText: { color: colors.primary, fontSize: 14 },
+  sliderBox: { marginTop: spacing.sm, marginBottom: spacing.md },
+  sliderLabel: { color: colors.text, fontSize: 14, marginBottom: spacing.sm },
+  slider: { width: '100%', height: 40 },
   cancel: { alignItems: 'center', paddingVertical: 16 },
   cancelText: { color: colors.muted, fontSize: 14 },
 });
