@@ -1,62 +1,72 @@
 import React, { useCallback, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { Badge, Card, Chip, EmptyState, Loading, Row, Screen, SectionTitle } from '../../../src/components/ui.tsx';
-import { listAppointments, type AppointmentListItem } from '../../../src/dao/appointments.ts';
+import { MonthCalendar } from '../../../src/components/MonthCalendar.tsx';
+import { listActiveDateKeys, listAppointmentsOnDate, type AppointmentListItem } from '../../../src/dao/appointments.ts';
 import { payStatusLabel } from '../../../src/domain/billing.ts';
 import { useUIStore } from '../../../src/store/ui.ts';
 import { colors, radius, spacing } from '../../../src/theme.ts';
-import { endOfDay, formatDate, formatTime, startOfDay } from '../../../src/utils/date.ts';
-
-type Scope = 'today' | 'all';
+import { endOfDay, formatDate, formatTime, startOfDay, startOfMonth, endOfMonth } from '../../../src/utils/date.ts';
 
 export default function TodayScreen() {
   const db = useSQLiteContext();
   const sortMode = useUIStore((s) => s.sortMode);
   const setSortMode = useUIStore((s) => s.setSortMode);
-  const [scope, setScope] = useState<Scope>('today');
+  const [selectedDate, setSelectedDate] = useState(() => Date.now());
+  const [month, setMonth] = useState(() => Date.now());
+  const [markedDays, setMarkedDays] = useState<Set<string>>(new Set());
   const [rows, setRows] = useState<AppointmentListItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useFocusEffect(useCallback(() => {
     let active = true;
     setLoading(true);
-    const now = Date.now();
-    void listAppointments(db, {
-      dateFrom: scope === 'today' ? startOfDay(now) : undefined,
-      dateTo: scope === 'today' ? endOfDay(now) : undefined,
-      sort: sortMode,
-      limit: 200,
-    }).then((data) => {
+    void Promise.all([
+      listAppointmentsOnDate(db, startOfDay(selectedDate), endOfDay(selectedDate), sortMode),
+      listActiveDateKeys(db, startOfMonth(month), endOfMonth(month)),
+    ]).then(([data, keys]) => {
       if (!active) return;
       setRows(data);
+      setMarkedDays(new Set(keys));
       setLoading(false);
     });
     return () => { active = false; };
-  }, [db, scope, sortMode]));
+  }, [db, selectedDate, month, sortMode]));
+
+  const handleSelectDate = (ts: number) => {
+    setSelectedDate(ts);
+    const d = new Date(ts);
+    const m = new Date(month);
+    if (d.getFullYear() !== m.getFullYear() || d.getMonth() !== m.getMonth()) setMonth(ts);
+  };
 
   return (
     <Screen
-      title="今日排期"
+      title="预约日历"
       action={
         <TouchableOpacity style={styles.addButton} onPress={() => router.push('/appointment/new')}>
           <Text style={styles.addText}>＋ 记预约</Text>
         </TouchableOpacity>
       }
     >
-      <SectionTitle>时间范围</SectionTitle>
-      <Row>
-        <Chip label="今天" selected={scope === 'today'} onPress={() => setScope('today')} />
-        <Chip label="全部" selected={scope === 'all'} onPress={() => setScope('all')} />
-      </Row>
+      <MonthCalendar
+        month={month}
+        selectedDate={selectedDate}
+        markedDays={markedDays}
+        onMonthChange={setMonth}
+        onSelectDate={handleSelectDate}
+      />
+
       <SectionTitle>排序方式</SectionTitle>
       <Row>
         <Chip label="按时间" selected={sortMode === 'time'} onPress={() => setSortMode('time')} />
         <Chip label="按路线序号" selected={sortMode === 'route'} onPress={() => setSortMode('route')} />
       </Row>
-      <SectionTitle>预约列表</SectionTitle>
-      {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="暂无预约，点右上角「记预约」开始" /> : (
+
+      <SectionTitle>{formatDate(selectedDate)} 的预约{rows.length > 0 ? `（${rows.length}）` : ''}</SectionTitle>
+      {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="当天暂无预约，点右上角「记预约」添加" /> : (
         rows.map((item) => {
           const payTone = item.pay_status === 'paid' ? 'success' : item.pay_status === 'due' ? 'warning' : 'neutral';
           return (

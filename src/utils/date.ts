@@ -57,3 +57,43 @@ export function timeAt(base: number, hour: number, minute = 0): number {
   const d = new Date(base);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute).getTime();
 }
+
+/** 本地日期键 YYYY-MM-DD，用作日历打点的 Map/Set key（避免 UTC 时区偏移）。 */
+export function dateKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function startOfMonth(ts: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+}
+
+export function endOfMonth(ts: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999).getTime();
+}
+
+export function addMonths(ts: number, months: number): number {
+  const d = new Date(ts);
+  return new Date(d.getFullYear(), d.getMonth() + months, 1, 12).getTime();
+}
+
+export interface MonthCell {
+  ts: number;
+  day: number;
+  inMonth: boolean;
+}
+
+/** 生成月历网格：周一为每周首日，按实际需要 5 或 6 行，避免空白行导致高度跳变。 */
+export function buildMonthGrid(year: number, month: number): MonthCell[] {
+  const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+  const result: MonthCell[] = [];
+  for (let i = 0; i < cells; i += 1) {
+    const d = new Date(year, month, 1 - firstWeekday + i);
+    result.push({ ts: d.getTime(), day: d.getDate(), inMonth: d.getMonth() === month });
+  }
+  return result;
+}

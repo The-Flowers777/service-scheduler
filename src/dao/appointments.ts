@@ -50,6 +50,50 @@ export async function listAppointments(db: SQLiteDatabase, query: AppointmentQue
   );
 }
 
+/** 某月内有预约的所有日期键（YYYY-MM-DD）：预约开始日 + 每次上门的计划日，用于日历打点。 */
+export async function listActiveDateKeys(
+  db: SQLiteDatabase,
+  from: number,
+  to: number,
+): Promise<string[]> {
+  const startKeys = await db.getAllAsync<{ d: number }>(
+    'SELECT start_at AS d FROM appointments WHERE start_at BETWEEN ? AND ?',
+    from,
+    to,
+  );
+  const visitKeys = await db.getAllAsync<{ d: number }>(
+    'SELECT scheduled_at AS d FROM service_visits WHERE scheduled_at BETWEEN ? AND ?',
+    from,
+    to,
+  );
+  const set = new Set<string>();
+  for (const row of [...startKeys, ...visitKeys]) {
+    const d = new Date(row.d);
+    set.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+  }
+  return [...set];
+}
+
+/** 某一天的预约：开始日落在当天，或多天多次中当天有上门记录的预约都要出现。 */
+export async function listAppointmentsOnDate(
+  db: SQLiteDatabase,
+  dayStart: number,
+  dayEnd: number,
+  sort: 'time' | 'route' = 'time',
+): Promise<AppointmentListItem[]> {
+  const orderBy = sort === 'route' ? 'c.route_seq ASC, a.start_at ASC' : 'a.start_at ASC';
+  return db.getAllAsync<AppointmentListItem>(
+    `${LIST_SELECT}
+     WHERE (a.start_at BETWEEN ? AND ?)
+        OR EXISTS (SELECT 1 FROM service_visits v WHERE v.appointment_id = a.id AND v.scheduled_at BETWEEN ? AND ?)
+     ORDER BY ${orderBy}`,
+    dayStart,
+    dayEnd,
+    dayStart,
+    dayEnd,
+  );
+}
+
 export async function getAppointment(db: SQLiteDatabase, id: string): Promise<Appointment | null> {
   return db.getFirstAsync<Appointment>('SELECT * FROM appointments WHERE id = ?', id) ?? null;
 }
