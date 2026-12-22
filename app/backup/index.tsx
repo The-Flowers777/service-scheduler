@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { File, Paths } from 'expo-file-system';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Alert, StyleSheet, Text } from 'react-native';
@@ -6,10 +6,12 @@ import { Card, Field, GhostButton, PrimaryButton, Screen, SectionTitle } from '.
 import type { SQLiteBindValue } from 'expo-sqlite';
 import { TABLE_NAMES } from '../../src/db/schema.ts';
 import { createBackup, parseBackup } from '../../src/domain/backup.ts';
-import { colors } from '../../src/theme.ts';
+import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
 
 export default function BackupScreen() {
   const db = useSQLiteContext();
+  const { c, fs } = useAppTheme();
+  const s = useMemo(() => makeStyles(c, fs), [c, fs]);
   const [text, setText] = useState('');
   const [message, setMessage] = useState('');
   const [exportPath, setExportPath] = useState('');
@@ -64,22 +66,24 @@ export default function BackupScreen() {
     <Screen title="导入导出">
       <SectionTitle>导出备份</SectionTitle>
       <Card>
-        <Text style={styles.hint}>App 数据只存本机。请定期导出并妥善保存文件，卸载或清除数据会导致丢失。</Text>
+        <Text style={s.hint}>App 数据只存本机。请定期导出并妥善保存文件，卸载或清除数据会导致丢失。</Text>
         <PrimaryButton title="导出到文件" onPress={() => { void doExport(); }} />
-        {exportPath ? <Text style={styles.path}>{exportPath}</Text> : null}
+        {exportPath ? <Text style={s.path}>{exportPath}</Text> : null}
       </Card>
       <SectionTitle>从备份恢复</SectionTitle>
       <Card>
         <Field label="粘贴备份 JSON 内容" value={text} onChangeText={setText} multiline />
         <PrimaryButton title="校验并导入" onPress={() => { void doImport(); }} disabled={!text.trim()} />
       </Card>
-      {message ? <Text style={styles.message}>{message}</Text> : null}
+      {message ? <Text style={s.message}>{message}</Text> : null}
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  hint: { color: colors.muted, fontSize: 13, lineHeight: 20, marginBottom: 12 },
-  path: { color: colors.success, fontSize: 12, marginTop: 10 },
-  message: { color: colors.primary, fontSize: 14, textAlign: 'center', marginVertical: 16 },
-});
+function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number) {
+  return StyleSheet.create({
+    hint: { color: c.muted, fontSize: fs(13), lineHeight: 20, marginBottom: 12 },
+    path: { color: c.success, fontSize: fs(12), marginTop: 10 },
+    message: { color: c.primary, fontSize: fs(14), textAlign: 'center', marginVertical: 16 },
+  });
+}

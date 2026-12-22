@@ -1,22 +1,40 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useAppTheme } from '../hooks/useAppTheme.ts';
 import { buildMonthGrid, dateKey, isSameDay } from '../utils/date.ts';
-import { colors, radius, spacing } from '../theme.ts';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
 interface Props {
-  /** 当前显示的月份（任意该月内的时间戳） */
   month: number;
-  /** 当前选中的日期 */
   selectedDate: number;
-  /** 有预约的日期键集合 YYYY-MM-DD */
   markedDays: Set<string>;
   onMonthChange: (monthTs: number) => void;
   onSelectDate: (dateTs: number) => void;
 }
 
 export function MonthCalendar({ month, selectedDate, markedDays, onMonthChange, onSelectDate }: Props) {
+  const { c, fs, spacing, radius } = useAppTheme();
+  const s = useMemo(() => StyleSheet.create({
+    wrap: { backgroundColor: c.surface, borderRadius: radius.md, borderWidth: 1, borderColor: c.border, paddingVertical: spacing.md },
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, marginBottom: spacing.sm },
+    nav: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+    navText: { color: c.text, fontSize: fs(24), lineHeight: 28 },
+    title: { color: c.text, fontSize: fs(16), fontWeight: '600' },
+    weekRow: { flexDirection: 'row', paddingHorizontal: spacing.sm, marginBottom: spacing.xs },
+    weekday: { flex: 1, textAlign: 'center', color: c.muted, fontSize: fs(12) },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: spacing.sm },
+    cell: { width: '14.2857%', height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
+    cellSelected: { backgroundColor: c.primary },
+    day: { color: c.text, fontSize: fs(15) },
+    dayOutside: { color: c.border },
+    daySelected: { color: c.onPrimary, fontWeight: '600' },
+    dayToday: { color: c.primary, fontWeight: '600' },
+    dot: { width: 5, height: 5, borderRadius: 3, marginTop: 3, backgroundColor: 'transparent' },
+    dotMarked: { backgroundColor: c.warning },
+    dotSelected: { backgroundColor: c.onPrimary },
+  }), [c, fs, spacing, radius]);
+
   const cells = useMemo(() => {
     const d = new Date(month);
     return buildMonthGrid(d.getFullYear(), d.getMonth());
@@ -26,40 +44,36 @@ export function MonthCalendar({ month, selectedDate, markedDays, onMonthChange, 
   const d = new Date(month);
 
   return (
-    <View style={styles.wrap}>
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.nav} onPress={() => onMonthChange(new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime())}>
-          <Text style={styles.navText}>‹</Text>
+    <View style={s.wrap}>
+      <View style={s.header}>
+        <TouchableOpacity style={s.nav} onPress={() => onMonthChange(new Date(d.getFullYear(), d.getMonth() - 1, 1).getTime())}>
+          <Text style={s.navText}>‹</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>{d.getFullYear()} 年 {d.getMonth() + 1} 月</Text>
-        <TouchableOpacity style={styles.nav} onPress={() => onMonthChange(new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime())}>
-          <Text style={styles.navText}>›</Text>
+        <Text style={s.title}>{d.getFullYear()} 年 {d.getMonth() + 1} 月</Text>
+        <TouchableOpacity style={s.nav} onPress={() => onMonthChange(new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime())}>
+          <Text style={s.navText}>›</Text>
         </TouchableOpacity>
       </View>
 
-      <View style={styles.weekRow}>
-        {WEEKDAYS.map((w) => <Text key={w} style={styles.weekday}>{w}</Text>)}
+      <View style={s.weekRow}>
+        {WEEKDAYS.map((w) => <Text key={w} style={s.weekday}>{w}</Text>)}
       </View>
 
-      <View style={styles.grid}>
+      <View style={s.grid}>
         {cells.map((cell) => {
           const key = dateKey(cell.ts);
           const selected = isSameDay(cell.ts, selectedDate);
           const today = isSameDay(cell.ts, now);
           const marked = markedDays.has(key);
           return (
-            <TouchableOpacity
-              key={key}
-              style={[styles.cell, selected && styles.cellSelected]}
-              onPress={() => onSelectDate(cell.ts)}
-            >
+            <TouchableOpacity key={key} style={[s.cell, selected && s.cellSelected]} onPress={() => onSelectDate(cell.ts)}>
               <Text style={[
-                styles.day,
-                !cell.inMonth && styles.dayOutside,
-                selected && styles.daySelected,
-                !selected && today && styles.dayToday,
+                s.day,
+                !cell.inMonth && s.dayOutside,
+                selected && s.daySelected,
+                !selected && today && s.dayToday,
               ]}>{cell.day}</Text>
-              <View style={[styles.dot, marked && styles.dotMarked, selected && marked && styles.dotSelected]} />
+              <View style={[s.dot, marked && s.dotMarked, selected && marked && s.dotSelected]} />
             </TouchableOpacity>
           );
         })}
@@ -67,23 +81,3 @@ export function MonthCalendar({ month, selectedDate, markedDays, onMonthChange, 
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  wrap: { backgroundColor: colors.surface, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingVertical: spacing.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, marginBottom: spacing.sm },
-  nav: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  navText: { color: colors.text, fontSize: 24, lineHeight: 28 },
-  title: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  weekRow: { flexDirection: 'row', paddingHorizontal: spacing.sm, marginBottom: spacing.xs },
-  weekday: { flex: 1, textAlign: 'center', color: colors.muted, fontSize: 12 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: spacing.sm },
-  cell: { width: '14.2857%', height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
-  cellSelected: { backgroundColor: colors.primary },
-  day: { color: colors.text, fontSize: 15 },
-  dayOutside: { color: colors.border },
-  daySelected: { color: '#FFFFFF', fontWeight: '600' },
-  dayToday: { color: colors.primary, fontWeight: '600' },
-  dot: { width: 5, height: 5, borderRadius: 3, marginTop: 3, backgroundColor: 'transparent' },
-  dotMarked: { backgroundColor: colors.warning },
-  dotSelected: { backgroundColor: '#FFFFFF' },
-});

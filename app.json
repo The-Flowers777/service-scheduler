@@ -2,9 +2,9 @@
   "expo": {
     "name": "上门预约",
     "slug": "service-scheduler",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "scheme": "servicescheduler",
     "icon": "./assets/images/icon.png",
     "android": {

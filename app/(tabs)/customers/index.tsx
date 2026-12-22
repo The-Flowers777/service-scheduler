@@ -1,14 +1,16 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { Card, EmptyState, Field, Loading, Screen } from '../../../src/components/ui.tsx';
 import { listCustomers } from '../../../src/dao/customers.ts';
 import type { Customer } from '../../../src/db/types.ts';
-import { colors } from '../../../src/theme.ts';
+import { useAppTheme } from '../../../src/hooks/useAppTheme.ts';
 
 export default function CustomersScreen() {
   const db = useSQLiteContext();
+  const { c, fs, spacing } = useAppTheme();
+  const s = useMemo(() => makeStyles(c, fs), [c, fs]);
   const [search, setSearch] = useState('');
   const [rows, setRows] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -27,18 +29,18 @@ export default function CustomersScreen() {
   return (
     <Screen
       fab={
-        <TouchableOpacity style={styles.fabButton} onPress={() => router.push('/customer/new')}>
-          <Text style={styles.fabText}>＋</Text>
+        <TouchableOpacity style={s.fabButton} onPress={() => router.push('/customer/new')}>
+          <Text style={s.fabText}>＋</Text>
         </TouchableOpacity>
       }
     >
       <Field label="搜索姓名或电话" value={search} onChangeText={setSearch} placeholder="输入关键词即时筛选" />
-      {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="没有匹配的客户" /> : rows.map((c) => (
-        <TouchableOpacity key={c.id} onPress={() => router.push(`/customer/${c.id}`)}>
+      {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="没有匹配的客户" /> : rows.map((cust) => (
+        <TouchableOpacity key={cust.id} onPress={() => router.push(`/customer/${cust.id}`)}>
           <Card>
-            <Text style={styles.name}>{c.name}</Text>
-            <Text style={styles.meta}>{c.phone || '未填电话'}　|　路线序号 {c.route_seq}</Text>
-            {c.address ? <Text style={styles.meta}>{c.address}</Text> : null}
+            <Text style={s.name}>{cust.name}</Text>
+            <Text style={s.meta}>{cust.phone || '未填电话'}　|　路线序号 {cust.route_seq}</Text>
+            {cust.address ? <Text style={s.meta}>{cust.address}</Text> : null}
           </Card>
         </TouchableOpacity>
       ))}
@@ -46,9 +48,11 @@ export default function CustomersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  fabButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  fabText: { color: '#FFFFFF', fontSize: 30, lineHeight: 32, fontWeight: '400' },
-  name: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  meta: { color: colors.muted, fontSize: 13, marginTop: 4 },
-});
+function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number) {
+  return StyleSheet.create({
+    fabButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
+    fabText: { color: c.onPrimary, fontSize: fs(30), lineHeight: 32, fontWeight: '400' },
+    name: { color: c.text, fontSize: fs(16), fontWeight: '600' },
+    meta: { color: c.muted, fontSize: fs(13), marginTop: 4 },
+  });
+}

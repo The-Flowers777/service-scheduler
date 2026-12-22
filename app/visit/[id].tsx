@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StyleSheet, Text } from 'react-native';
@@ -6,11 +6,13 @@ import { Badge, Card, Field, GhostButton, Loading, Row, Screen, SectionTitle } f
 import { completeVisit, getAppointmentDetail, skipVisit } from '../../src/dao/appointments.ts';
 import { getVisit, rescheduleVisit, updateVisitNote } from '../../src/dao/serviceVisits.ts';
 import type { AppointmentDetail, ServiceVisit } from '../../src/db/types.ts';
-import { colors } from '../../src/theme.ts';
+import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
 import { addDays, formatDateTime } from '../../src/utils/date.ts';
 
 export default function VisitScreen() {
   const db = useSQLiteContext();
+  const { c, fs } = useAppTheme();
+  const s = useMemo(() => makeStyles(c, fs), [c, fs]);
   const params = useLocalSearchParams<{ id: string }>();
   const id = String(params.id ?? '');
   const [visit, setVisit] = useState<ServiceVisit | null>(null);
@@ -36,12 +38,12 @@ export default function VisitScreen() {
     <Screen title="服务记录">
       <Card>
         <Row>
-          <Text style={styles.title}>第 {visit.visit_seq} 次上门</Text>
+          <Text style={s.title}>第 {visit.visit_seq} 次上门</Text>
           <Badge label={visit.status === 'done' ? '已完成' : visit.status === 'skipped' ? '已跳过' : '待服务'} tone={visit.status === 'done' ? 'success' : visit.status === 'skipped' ? 'danger' : 'neutral'} />
         </Row>
-        <Text style={styles.meta}>计划时间：{formatDateTime(visit.scheduled_at)}</Text>
-        {appointment ? <Text style={styles.meta}>客户：{appointment.customer_name} · {appointment.service_type_name}</Text> : null}
-        {visit.actual_start ? <Text style={styles.meta}>实际开始：{formatDateTime(visit.actual_start)}</Text> : null}
+        <Text style={s.meta}>计划时间：{formatDateTime(visit.scheduled_at)}</Text>
+        {appointment ? <Text style={s.meta}>客户：{appointment.customer_name} · {appointment.service_type_name}</Text> : null}
+        {visit.actual_start ? <Text style={s.meta}>实际开始：{formatDateTime(visit.actual_start)}</Text> : null}
       </Card>
 
       <SectionTitle>服务备注</SectionTitle>
@@ -63,7 +65,9 @@ export default function VisitScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  title: { color: colors.text, fontSize: 17, fontWeight: '700', flex: 1 },
-  meta: { color: colors.muted, fontSize: 13, marginTop: 6 },
-});
+function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number) {
+  return StyleSheet.create({
+    title: { color: c.text, fontSize: fs(17), fontWeight: '700', flex: 1 },
+    meta: { color: c.muted, fontSize: fs(13), marginTop: 6 },
+  });
+}

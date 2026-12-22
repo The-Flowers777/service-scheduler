@@ -1,0 +1,94 @@
+# 上门预约 · Service Scheduler
+
+面向私人上门服务人员的预约管理 App：客户管理、月历排期、套餐分次上门、计费统计、本地备份。单人单机使用，数据全部保存在设备本地。
+
+## 技术栈
+
+| 项 | 版本 / 方案 |
+|---|---|
+| 框架 | Expo SDK 58.1.x · React Native 0.88.2 · React 19.3 |
+| 语言 | TypeScript（strict） |
+| 导航 | Expo Router（4 Tab + 详情/表单页） |
+| 存储 | expo-sqlite（5 张表 + 版本迁移 + 事务）；偏好存 expo-sqlite/kv-store |
+| 主题 | 自研 design system：浅色/深色/跟随系统 + 4 档字号 |
+| 构建 | EAS Build（AAB 上架 / APK 直装） |
+
+最低 Android 7.0（API 24），targetSdk 37。
+
+## 快速开始
+
+```bash
+# 1. 安装依赖
+npm install
+
+# 2. 开发调试（Expo Go 或 development build）
+npm start
+
+# 3. 本地 Android 原生构建
+npx expo run:android
+
+# 4. 运行测试
+npm test
+
+# 5. 类型检查
+npx tsc --noEmit
+```
+
+> 提示：SQLite 迁移与文件导出建议在 development build 中调试；Expo Go 对原生模块的增量能力有限。
+
+## 目录结构
+
+```
+app/                    # Expo Router 路由（页面）
+  (tabs)/               # 4 个主 Tab：today / customers / stats / settings
+  appointment/          # 记预约、预约详情
+  customer/             # 新建客户、客户详情
+  visit/                # 服务记录
+  backup/               # 导入导出
+  _layout.tsx           # 根布局：SQLiteProvider + 主题导航 + 状态栏
+src/
+  db/                   # 表结构、迁移、seed、数据库初始化
+  dao/                  # 数据访问层（事务化写操作）
+  domain/               # 领域逻辑：收费状态机、排期生成、智能填充、统计、备份
+  components/           # UI 组件（主题化 Screen/Card/Chip 等、月历）
+  hooks/                # useAppTheme（主题 + 字号）
+  store/                # zustand：偏好设置（持久化）
+  theme.ts              # 双主题色板 + 字号档位（纯数据）
+  utils/                # 日期、金额（整数分）、ID
+tests/                  # Node 原生测试（44 用例）
+assets/images/          # App 图标与自适应图标（PNG）
+```
+
+> 图标的 SVG 设计源文件位于工作区根目录 `design/`（icon-v2 / adaptive-*-v2），未纳入本仓库；如需改图标可从 SVG 重新渲染到 `assets/images/`。
+
+## 核心业务规则
+
+1. **收费三态**：`not_due`（未到期，服务未全部完成）→ `due`（全部完成，应收）→ `paid`（已收）。状态由服务完成度自动驱动，中间阶段不收费、不计欠款。
+2. **单次 / 多天多次**：单次生成 1 条服务记录；多天多次按天生成 N 条，每条可单独完成/跳过/改期。全部处理完才触发应收。
+3. **金额**：一律以「分」整数存储，展示时除以 100，避免浮点误差。预约保存下单时的价格快照，改价不影响历史。
+4. **排序**：预约按时间；客户按手动路线序号（离线可靠）。
+5. **备份**：JSON 全量导出/导入，含版本与字段校验；数据只在本地，卸载即丢失，请定期导出。
+
+## 设置页说明
+
+- **服务类型与价格**：默认仅「输液 / 换药」两项，默认价 15 元；可自行新增、改名、改价、停用。
+- **主题模式**：浅色 / 深色 / 跟随系统，即时生效，全 App 元素一致。
+- **字体大小**：小 / 标准 / 大 / 特大，即时生效。
+
+## 验证
+
+```bash
+npm test            # 44/44 通过
+npx tsc --noEmit    # 零错误
+npx expo-doctor     # 20/20
+npx expo export --platform android   # 打包成功
+```
+
+## dev / prod 建议
+
+- **dev**：优先 development build；修改迁移脚本后需清除 App 数据或升级 `PRAGMA user_version` 验证迁移路径。
+- **prod**：EAS Build 产出 AAB 上架；APK（preview profile）供内部直接安装测试。签名密钥由 EAS 云端托管，首次构建自动生成，请妥善保管以防无法升级。
+
+## 免责声明
+
+本工具仅用于排班、服务记录与费用管理，不提供任何诊疗建议。请在合法执业范围内使用。

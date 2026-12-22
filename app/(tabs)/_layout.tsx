@@ -1,7 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Text } from 'react-native';
-import { colors } from '../../src/theme.ts';
+import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
 
 const icons: Record<string, string> = {
   today: '今',
@@ -11,14 +11,16 @@ const icons: Record<string, string> = {
 };
 
 export default function TabLayout() {
+  const { c, fs } = useAppTheme();
   return (
     <Tabs
       screenOptions={({ route }) => ({
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
-        headerStyle: { backgroundColor: colors.surface },
-        headerTintColor: colors.text,
+        tabBarActiveTintColor: c.primary,
+        tabBarInactiveTintColor: c.muted,
+        tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.border },
+        headerStyle: { backgroundColor: c.surface },
+        headerTintColor: c.text,
+        tabBarLabelStyle: { fontSize: fs(11) },
         tabBarIcon: ({ color, size }) => (
           <Text style={{ color, fontSize: size - 2, fontWeight: '600' }}>{icons[route.name] ?? '·'}</Text>
         ),

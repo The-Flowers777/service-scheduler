@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -6,12 +6,13 @@ import { Badge, Card, EmptyState, Loading, Screen, SectionTitle } from '../../..
 import { MonthCalendar } from '../../../src/components/MonthCalendar.tsx';
 import { listActiveDateKeys, listAppointmentsOnDate, type AppointmentListItem } from '../../../src/dao/appointments.ts';
 import { payStatusLabel } from '../../../src/domain/billing.ts';
-import { colors, radius, spacing } from '../../../src/theme.ts';
+import { useAppTheme } from '../../../src/hooks/useAppTheme.ts';
 import { endOfDay, formatDate, formatTime, startOfDay, startOfMonth, endOfMonth } from '../../../src/utils/date.ts';
-
 
 export default function TodayScreen() {
   const db = useSQLiteContext();
+  const { c, fs, spacing } = useAppTheme();
+  const s = useMemo(() => makeStyles(c, fs, spacing), [c, fs, spacing]);
   const [selectedDate, setSelectedDate] = useState(() => Date.now());
   const [month, setMonth] = useState(() => Date.now());
   const [markedDays, setMarkedDays] = useState<Set<string>>(new Set());
@@ -43,18 +44,12 @@ export default function TodayScreen() {
   return (
     <Screen
       fab={
-        <TouchableOpacity style={styles.fabButton} onPress={() => router.push('/appointment/new')}>
-          <Text style={styles.fabText}>＋</Text>
+        <TouchableOpacity style={s.fabButton} onPress={() => router.push('/appointment/new')}>
+          <Text style={s.fabText}>＋</Text>
         </TouchableOpacity>
       }
     >
-      <MonthCalendar
-        month={month}
-        selectedDate={selectedDate}
-        markedDays={markedDays}
-        onMonthChange={setMonth}
-        onSelectDate={handleSelectDate}
-      />
+      <MonthCalendar month={month} selectedDate={selectedDate} markedDays={markedDays} onMonthChange={setMonth} onSelectDate={handleSelectDate} />
 
       <SectionTitle>{formatDate(selectedDate)} 的预约{rows.length > 0 ? `（${rows.length}）` : ''}</SectionTitle>
       {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="当天暂无预约，点右下角「＋」添加" /> : (
@@ -63,12 +58,12 @@ export default function TodayScreen() {
           return (
             <TouchableOpacity key={item.id} onPress={() => router.push(`/appointment/${item.id}`)}>
               <Card>
-                <View style={styles.timeRow}>
-                  <Text style={styles.time}>{formatTime(item.start_at)}</Text>
+                <View style={s.timeRow}>
+                  <Text style={s.time}>{formatTime(item.start_at)}</Text>
                   <Badge label={payStatusLabel(item.pay_status)} tone={payTone} />
                 </View>
-                <Text style={styles.name}>{item.customer_name} · {item.service_type_name}</Text>
-                <Text style={styles.meta}>
+                <Text style={s.name}>{item.customer_name} · {item.service_type_name}</Text>
+                <Text style={s.meta}>
                   {item.mode === 'multi' ? `共 ${item.plan_count} 次，已完成 ${item.used_count} 次` : '单次服务'}
                   {item.customer_address ? `　|　${item.customer_address}` : ''}
                 </Text>
@@ -81,11 +76,13 @@ export default function TodayScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  fabButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
-  fabText: { color: '#FFFFFF', fontSize: 30, lineHeight: 32, fontWeight: '400' },
-  timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  time: { color: colors.primary, fontSize: 15, fontWeight: '600' },
-  name: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: spacing.sm },
-  meta: { color: colors.muted, fontSize: 13, marginTop: spacing.xs },
-});
+function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number, spacing: { xs: number; sm: number; md: number; lg: number; xl: number }) {
+  return StyleSheet.create({
+    fabButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
+    fabText: { color: c.onPrimary, fontSize: fs(30), lineHeight: 32, fontWeight: '400' },
+    timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    time: { color: c.primary, fontSize: fs(15), fontWeight: '600' },
+    name: { color: c.text, fontSize: fs(16), fontWeight: '600', marginTop: spacing.sm },
+    meta: { color: c.muted, fontSize: fs(13), marginTop: spacing.xs },
+  });
+}

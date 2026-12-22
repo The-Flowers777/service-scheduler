@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DATE_CHIPS, TIME_CHIPS, PLAN_MIN, PLAN_MAX, PLAN_DEFAULT } from '../src/domain/options.ts';
-import { ensureSeedData } from '../src/db/seed.ts';
+import { ensureSeedData, DEFAULT_TYPES, DEFAULT_PRICE_CENTS } from '../src/db/seed.ts';
 import { parseQuickText } from '../src/domain/parser.ts';
 
 test('记预约静态选项：日期三天、快捷时间 6/12/17、天数 2-14 默认 3', () => {
@@ -18,14 +18,12 @@ class FakeDB {
     this.rows = rows;
     this.updates = [];
   }
-  async getFirstAsync(sql) {
-    if (sql.includes('COUNT(*) AS n') && sql.includes("name = '输液'")) {
-      return { n: this.rows.filter((r) => r.name === '输液').length };
-    }
-    if (sql.includes('COUNT(*) AS n') && sql.includes("name IN ('理疗', '居家护理')")) {
-      return { n: this.rows.filter((r) => r.name === '理疗' || r.name === '居家护理').length };
-    }
+  async getFirstAsync(sql, ...params) {
     if (sql.includes('COUNT(*) AS n') && sql.includes('service_types')) {
+      if (sql.includes('WHERE name = ?')) {
+        const name = params[0];
+        return { n: this.rows.filter((r) => r.name === name).length };
+      }
       return { n: this.rows.length };
     }
     return null;
@@ -34,22 +32,29 @@ class FakeDB {
     if (sql.startsWith('INSERT INTO service_types')) {
       this.rows.push({ name: params[1], price: params[2], duration: params[3] });
     } else if (sql.startsWith('UPDATE service_types')) {
-      const targetName = sql.includes("name = '理疗'") ? '理疗' : '居家护理';
-      const row = this.rows.find((r) => r.name === targetName);
-      if (row) { row.name = params[0]; row.price = params[1]; row.duration = params[2]; }
-      this.updates.push(params[0]);
+      const to = params[0];
+      const from = params[2];
+      const row = this.rows.find((r) => r.name === from);
+      if (row) { row.name = to; }
+      this.updates.push([from, to]);
     }
   }
 }
 
-test('首次安装预置三项：输液（默认）、换药、护理', async () => {
-  const db = new FakeDB([]);
-  await ensureSeedData(db);
-  assert.deepEqual(db.rows.map((r) => r.name), ['输液', '换药', '护理']);
-  assert.equal(db.rows[0].price, 15000);
+test('默认服务类型仅输液/换药两项，默认价 15 元', () => {
+  assert.deepEqual(DEFAULT_TYPES.map((t) => t.name), ['输液', '换药']);
+  assert.ok(DEFAULT_TYPES.every((t) => t.price === 1500));
+  assert.equal(DEFAULT_PRICE_CENTS, 1500);
 });
 
-test('旧版数据升级迁移：理疗改为输液、居家护理改为护理，不删除行', async () => {
+test('首次安装预置两项：输液、换药，默认 15 元', async () => {
+  const db = new FakeDB([]);
+  await ensureSeedData(db);
+  assert.deepEqual(db.rows.map((r) => r.name), ['输液', '换药']);
+  assert.deepEqual(db.rows.map((r) => r.price), [1500, 1500]);
+});
+
+test('旧版数据升级迁移：理疗→输液，居家护理→护理，不删除行', async () => {
   const db = new FakeDB([
     { name: '换药', price: 8000, duration: 30 },
     { name: '理疗', price: 12000, duration: 60 },
@@ -58,14 +63,13 @@ test('旧版数据升级迁移：理疗改为输液、居家护理改为护理�
   await ensureSeedData(db);
   assert.deepEqual(db.rows.map((r) => r.name), ['换药', '输液', '护理']);
   assert.equal(db.rows.length, 3);
-  assert.deepEqual(db.updates.sort(), ['护理', '输液']);
+  assert.deepEqual(db.updates.sort(), [['理疗', '输液'], ['居家护理', '护理']].sort());
 });
 
 test('已是新默认项时不再重复迁移', async () => {
   const db = new FakeDB([
-    { name: '输液', price: 15000, duration: 60 },
-    { name: '换药', price: 8000, duration: 30 },
-    { name: '护理', price: 12000, duration: 60 },
+    { name: '输液', price: 1500, duration: 60 },
+    { name: '换药', price: 1500, duration: 30 },
   ]);
   await ensureSeedData(db);
   assert.deepEqual(db.updates, []);

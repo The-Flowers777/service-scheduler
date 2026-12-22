@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Alert, StyleSheet, Text, TouchableOpacity } from 'react-native';
@@ -6,10 +6,9 @@ import { Badge, Card, EmptyState, Field, GhostButton, Loading, PrimaryButton, Ro
 import { cancelAppointment, completeVisit, getAppointmentDetail, markPaid, skipVisit } from '../../src/dao/appointments.ts';
 import type { AppointmentDetail } from '../../src/db/types.ts';
 import { canCollect, dueAmountCents, payStatusLabel } from '../../src/domain/billing.ts';
-import { colors } from '../../src/theme.ts';
+import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
 import { formatDateTime } from '../../src/utils/date.ts';
-import { formatCents } from '../../src/utils/money.ts';
-import { yuanToCents } from '../../src/utils/money.ts';
+import { formatCents, yuanToCents } from '../../src/utils/money.ts';
 
 const statusLabel: Record<string, string> = {
   planned: '待服务', in_progress: '进行中', done: '已完成', cancelled: '已取消', rescheduled: '已改期',
@@ -17,6 +16,8 @@ const statusLabel: Record<string, string> = {
 
 export default function AppointmentDetailScreen() {
   const db = useSQLiteContext();
+  const { c, fs } = useAppTheme();
+  const s = useMemo(() => makeStyles(c, fs), [c, fs]);
   const params = useLocalSearchParams<{ id: string }>();
   const id = String(params.id ?? '');
   const [detail, setDetail] = useState<AppointmentDetail | null>(null);
@@ -40,15 +41,15 @@ export default function AppointmentDetailScreen() {
     <Screen title="预约详情">
       <Card>
         <Row>
-          <Text style={styles.title}>{detail.customer_name} · {detail.service_type_name}</Text>
+          <Text style={s.title}>{detail.customer_name} · {detail.service_type_name}</Text>
           <Badge label={statusLabel[detail.status] ?? detail.status} tone="primary" />
           <Badge label={payStatusLabel(detail.pay_status)} tone={payTone} />
         </Row>
-        <Text style={styles.meta}>首次上门：{formatDateTime(detail.start_at)}</Text>
-        {detail.customer_address ? <Text style={styles.meta}>地址：{detail.customer_address}</Text> : null}
-        {detail.customer_phone ? <Text style={styles.meta}>电话：{detail.customer_phone}</Text> : null}
-        <Text style={styles.meta}>计划 {detail.plan_count} 次，已完成 {detail.used_count} 次；单价 {formatCents(detail.price_cents)}</Text>
-        {detail.note ? <Text style={styles.meta}>备注：{detail.note}</Text> : null}
+        <Text style={s.meta}>首次上门：{formatDateTime(detail.start_at)}</Text>
+        {detail.customer_address ? <Text style={s.meta}>地址：{detail.customer_address}</Text> : null}
+        {detail.customer_phone ? <Text style={s.meta}>电话：{detail.customer_phone}</Text> : null}
+        <Text style={s.meta}>计划 {detail.plan_count} 次，已完成 {detail.used_count} 次；单价 {formatCents(detail.price_cents)}</Text>
+        {detail.note ? <Text style={s.meta}>备注：{detail.note}</Text> : null}
       </Card>
 
       <SectionTitle>服务记录</SectionTitle>
@@ -56,7 +57,7 @@ export default function AppointmentDetailScreen() {
         <Card key={visit.id}>
           <TouchableOpacity onPress={() => router.push(`/visit/${visit.id}`)}>
             <Row>
-              <Text style={styles.visitTitle}>第 {visit.visit_seq} 次 · {formatDateTime(visit.scheduled_at)}</Text>
+              <Text style={s.visitTitle}>第 {visit.visit_seq} 次 · {formatDateTime(visit.scheduled_at)}</Text>
               <Badge label={visit.status === 'done' ? '已完成' : visit.status === 'skipped' ? '已跳过' : '待服务'} tone={visit.status === 'done' ? 'success' : visit.status === 'skipped' ? 'danger' : 'neutral'} />
             </Row>
           </TouchableOpacity>
@@ -72,15 +73,15 @@ export default function AppointmentDetailScreen() {
       <SectionTitle>收费</SectionTitle>
       <Card>
         {detail.pay_status === 'paid' ? (
-          <Text style={styles.paid}>已收 {formatCents(detail.paid_cents ?? due)} · {formatDateTime(detail.paid_at)}</Text>
+          <Text style={s.paid}>已收 {formatCents(detail.paid_cents ?? due)} · {formatDateTime(detail.paid_at)}</Text>
         ) : canCollect(detail.pay_status) ? (
           <>
-            <Text style={styles.dueText}>服务全部完成，应收 {formatCents(due)}</Text>
+            <Text style={s.dueText}>服务全部完成，应收 {formatCents(due)}</Text>
             <Field label="实收金额（元，可抹零或修改）" value={paidInput} onChangeText={setPaidInput} keyboardType="numeric" />
             <PrimaryButton title="确认收款" onPress={() => { void markPaid(db, detail.id, yuanToCents(Number(paidInput) || 0)).then(reload); }} />
           </>
         ) : (
-          <Text style={styles.meta}>服务尚未全部完成，暂不收费（未到期不计入应收）。</Text>
+          <Text style={s.meta}>服务尚未全部完成，暂不收费（未到期不计入应收）。</Text>
         )}
       </Card>
 
@@ -94,10 +95,12 @@ export default function AppointmentDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  title: { color: colors.text, fontSize: 17, fontWeight: '700', flex: 1 },
-  meta: { color: colors.muted, fontSize: 13, marginTop: 6 },
-  visitTitle: { color: colors.text, fontSize: 14, fontWeight: '600', flex: 1 },
-  dueText: { color: colors.warning, fontSize: 15, fontWeight: '600', marginBottom: 12 },
-  paid: { color: colors.success, fontSize: 15, fontWeight: '600' },
-});
+function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number) {
+  return StyleSheet.create({
+    title: { color: c.text, fontSize: fs(17), fontWeight: '700', flex: 1 },
+    meta: { color: c.muted, fontSize: fs(13), marginTop: 6 },
+    visitTitle: { color: c.text, fontSize: fs(14), fontWeight: '600', flex: 1 },
+    dueText: { color: c.warning, fontSize: fs(15), fontWeight: '600', marginBottom: 12 },
+    paid: { color: c.success, fontSize: fs(15), fontWeight: '600' },
+  });
+}

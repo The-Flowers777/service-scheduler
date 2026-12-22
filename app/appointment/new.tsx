@@ -11,7 +11,7 @@ import { listServiceTypes } from '../../src/dao/serviceTypes.ts';
 import type { AppointmentMode, ServiceType } from '../../src/db/types.ts';
 import { parseQuickText } from '../../src/domain/parser.ts';
 import { DATE_CHIPS, TIME_CHIPS, PLAN_MIN, PLAN_MAX, PLAN_DEFAULT } from '../../src/domain/options.ts';
-import { colors, spacing } from '../../src/theme.ts';
+import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
 import { DAY_MS, startOfDay, timeAt } from '../../src/utils/date.ts';
 
 function fmtTime(hour: number, minute: number): string {
@@ -20,6 +20,8 @@ function fmtTime(hour: number, minute: number): string {
 
 export default function NewAppointmentScreen() {
   const db = useSQLiteContext();
+  const { c, fs, spacing } = useAppTheme();
+  const s = useMemo(() => makeStyles(c, fs, spacing), [c, fs, spacing]);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [dateOffset, setDateOffset] = useState(0);
@@ -114,24 +116,24 @@ export default function NewAppointmentScreen() {
       <Card>
         <Field label="姓名" value={name} onChangeText={setName} placeholder="客户姓名" />
         <Field label="电话" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="手机号，可自动匹配老客户" />
-        {matchedCustomerId ? <Text style={styles.hint}>已匹配老客户，地址与档案已带入</Text> : null}
-        <Text style={styles.label}>日期</Text>
+        {matchedCustomerId ? <Text style={s.hint}>已匹配老客户，地址与档案已带入</Text> : null}
+        <Text style={s.label}>日期</Text>
         <Row>
           {DATE_CHIPS.map((label, idx) => <Chip key={label} label={label} selected={dateOffset === idx} onPress={() => setDateOffset(idx)} />)}
         </Row>
-        <Text style={styles.label}>时间</Text>
+        <Text style={s.label}>时间</Text>
         <Row>
           {TIME_CHIPS.map((t) => <Chip key={t.label} label={t.label} selected={hour === t.hour && minute === t.minute} onPress={() => { setHour(t.hour); setMinute(t.minute); }} />)}
         </Row>
-        <TouchableOpacity onPress={openTimePicker} style={styles.timePicker}>
-          <Text style={styles.timePickerText}>自定义时间　{fmtTime(hour, minute)}　›</Text>
+        <TouchableOpacity onPress={openTimePicker} style={s.timePicker}>
+          <Text style={s.timePickerText}>自定义时间　{fmtTime(hour, minute)}　›</Text>
         </TouchableOpacity>
         <Field label="地点" value={address} onChangeText={setAddress} placeholder="如：望京SOHO 3号楼 502" />
         <Field label="备注" value={note} onChangeText={setNote} placeholder="选填" />
       </Card>
 
       <Card>
-        <Text style={styles.label}>服务内容</Text>
+        <Text style={s.label}>服务内容</Text>
         <Row>
           {types.map((t) => (
             <Chip key={t.id} label={t.name} selected={serviceTypeId === t.id} onPress={() => setServiceTypeId(t.id)} />
@@ -142,18 +144,18 @@ export default function NewAppointmentScreen() {
           <Chip label="多天多次" selected={mode === 'multi'} onPress={() => setMode('multi')} />
         </Row>
         {mode === 'multi' ? (
-          <View style={styles.sliderBox}>
-            <Text style={styles.sliderLabel}>连续天数：{planCount} 天（{PLAN_MIN}–{PLAN_MAX}）</Text>
+          <View style={s.sliderBox}>
+            <Text style={s.sliderLabel}>连续天数：{planCount} 天（{PLAN_MIN}–{PLAN_MAX}）</Text>
             <Slider
               minimumValue={PLAN_MIN}
               maximumValue={PLAN_MAX}
               step={1}
               value={planCount}
               onValueChange={(v) => setPlanCount(Math.round(v))}
-              minimumTrackTintColor={colors.primary}
-              maximumTrackTintColor={colors.border}
-              thumbTintColor={colors.primary}
-              style={styles.slider}
+              minimumTrackTintColor={c.primary}
+              maximumTrackTintColor={c.border}
+              thumbTintColor={c.primary}
+              style={s.slider}
             />
           </View>
         ) : null}
@@ -161,31 +163,33 @@ export default function NewAppointmentScreen() {
 
       <PrimaryButton title="保存预约" onPress={() => { void onSave(); }} />
 
-      <TouchableOpacity onPress={() => setQuickOpen((v) => !v)} style={styles.quickToggle}>
-        <Text style={styles.quickToggleText}>通话时可用 · 一句话智能填充　{quickOpen ? '收起' : '展开 ›'}</Text>
+      <TouchableOpacity onPress={() => setQuickOpen((v) => !v)} style={s.quickToggle}>
+        <Text style={s.quickToggleText}>通话时可用 · 一句话智能填充　{quickOpen ? '收起' : '展开 ›'}</Text>
       </TouchableOpacity>
       {quickOpen ? (
         <Card>
-          <Field label="例如：张姐 明天下午三点 望京SOHO 输液两小时" value={quickText} onChangeText={setQuickText} multiline />
+          <Field label="例如：张姐 明天上午九点 望京SOHO 输液两小时" value={quickText} onChangeText={setQuickText} multiline />
           <PrimaryButton title="智能填充" onPress={onParse} disabled={!quickText.trim()} />
         </Card>
       ) : null}
 
-      <TouchableOpacity onPress={() => router.back()} style={styles.cancel}><Text style={styles.cancelText}>取消</Text></TouchableOpacity>
+      <TouchableOpacity onPress={() => router.back()} style={s.cancel}><Text style={s.cancelText}>取消</Text></TouchableOpacity>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  label: { color: colors.muted, fontSize: 13, marginTop: spacing.md, marginBottom: spacing.sm },
-  hint: { color: colors.success, fontSize: 13, marginBottom: spacing.sm },
-  timePicker: { alignSelf: 'flex-start', paddingVertical: 6 },
-  timePickerText: { color: colors.primary, fontSize: 14 },
-  sliderBox: { marginTop: spacing.sm },
-  sliderLabel: { color: colors.text, fontSize: 14, marginBottom: spacing.sm },
-  slider: { width: '100%', height: 40 },
-  quickToggle: { alignSelf: 'center', paddingVertical: 14 },
-  quickToggleText: { color: colors.muted, fontSize: 13 },
-  cancel: { alignItems: 'center', paddingVertical: 10 },
-  cancelText: { color: colors.muted, fontSize: 14 },
-});
+function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number, spacing: { xs: number; sm: number; md: number; lg: number; xl: number }) {
+  return StyleSheet.create({
+    label: { color: c.muted, fontSize: fs(13), marginTop: spacing.md, marginBottom: spacing.sm },
+    hint: { color: c.success, fontSize: fs(13), marginBottom: spacing.sm },
+    timePicker: { alignSelf: 'flex-start', paddingVertical: 6 },
+    timePickerText: { color: c.primary, fontSize: fs(14) },
+    sliderBox: { marginTop: spacing.sm },
+    sliderLabel: { color: c.text, fontSize: fs(14), marginBottom: spacing.sm },
+    slider: { width: '100%', height: 40 },
+    quickToggle: { alignSelf: 'center', paddingVertical: 14 },
+    quickToggleText: { color: c.muted, fontSize: fs(13) },
+    cancel: { alignItems: 'center', paddingVertical: 10 },
+    cancelText: { color: c.muted, fontSize: fs(14) },
+  });
+}
