@@ -27,12 +27,12 @@ export default function StatsScreen() {
     return () => { active = false; };
   }, [db]));
 
-  if (!stats) return <Screen title="计费统计"><Loading /></Screen>;
+  if (!stats) return <Screen><Loading /></Screen>;
 
   const max = Math.max(1, ...stats.byType.map((t) => t.paidCents + t.dueCents));
 
   return (
-    <Screen title="计费统计">
+    <Screen>
       <SectionTitle>总览</SectionTitle>
       <Card>
         <View style={styles.metric}><Text style={styles.label}>已收</Text><Text style={[styles.value, { color: colors.success }]}>{formatCents(stats.paidCents)}</Text></View>

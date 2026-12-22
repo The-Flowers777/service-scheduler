@@ -26,10 +26,9 @@ export default function CustomersScreen() {
 
   return (
     <Screen
-      title="客户"
-      action={
-        <TouchableOpacity onPress={() => router.push('/customer/new')}>
-          <Text style={styles.add}>＋ 新建</Text>
+      fab={
+        <TouchableOpacity style={styles.fabButton} onPress={() => router.push('/customer/new')}>
+          <Text style={styles.fabText}>＋</Text>
         </TouchableOpacity>
       }
     >
@@ -48,7 +47,8 @@ export default function CustomersScreen() {
 }
 
 const styles = StyleSheet.create({
-  add: { color: colors.primary, fontSize: 15, fontWeight: '600' },
+  fabButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  fabText: { color: '#FFFFFF', fontSize: 30, lineHeight: 32, fontWeight: '400' },
   name: { color: colors.text, fontSize: 16, fontWeight: '600' },
   meta: { color: colors.muted, fontSize: 13, marginTop: 4 },
 });

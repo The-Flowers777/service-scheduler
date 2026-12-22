@@ -1,19 +1,17 @@
 import React, { useCallback, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { Badge, Card, Chip, EmptyState, Loading, Row, Screen, SectionTitle } from '../../../src/components/ui.tsx';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Badge, Card, EmptyState, Loading, Screen, SectionTitle } from '../../../src/components/ui.tsx';
 import { MonthCalendar } from '../../../src/components/MonthCalendar.tsx';
 import { listActiveDateKeys, listAppointmentsOnDate, type AppointmentListItem } from '../../../src/dao/appointments.ts';
 import { payStatusLabel } from '../../../src/domain/billing.ts';
-import { useUIStore } from '../../../src/store/ui.ts';
 import { colors, radius, spacing } from '../../../src/theme.ts';
 import { endOfDay, formatDate, formatTime, startOfDay, startOfMonth, endOfMonth } from '../../../src/utils/date.ts';
 
+
 export default function TodayScreen() {
   const db = useSQLiteContext();
-  const sortMode = useUIStore((s) => s.sortMode);
-  const setSortMode = useUIStore((s) => s.setSortMode);
   const [selectedDate, setSelectedDate] = useState(() => Date.now());
   const [month, setMonth] = useState(() => Date.now());
   const [markedDays, setMarkedDays] = useState<Set<string>>(new Set());
@@ -24,7 +22,7 @@ export default function TodayScreen() {
     let active = true;
     setLoading(true);
     void Promise.all([
-      listAppointmentsOnDate(db, startOfDay(selectedDate), endOfDay(selectedDate), sortMode),
+      listAppointmentsOnDate(db, startOfDay(selectedDate), endOfDay(selectedDate), 'time'),
       listActiveDateKeys(db, startOfMonth(month), endOfMonth(month)),
     ]).then(([data, keys]) => {
       if (!active) return;
@@ -33,7 +31,7 @@ export default function TodayScreen() {
       setLoading(false);
     });
     return () => { active = false; };
-  }, [db, selectedDate, month, sortMode]));
+  }, [db, selectedDate, month]));
 
   const handleSelectDate = (ts: number) => {
     setSelectedDate(ts);
@@ -44,10 +42,9 @@ export default function TodayScreen() {
 
   return (
     <Screen
-      title="预约日历"
-      action={
-        <TouchableOpacity style={styles.addButton} onPress={() => router.push('/appointment/new')}>
-          <Text style={styles.addText}>＋ 记预约</Text>
+      fab={
+        <TouchableOpacity style={styles.fabButton} onPress={() => router.push('/appointment/new')}>
+          <Text style={styles.fabText}>＋</Text>
         </TouchableOpacity>
       }
     >
@@ -59,23 +56,17 @@ export default function TodayScreen() {
         onSelectDate={handleSelectDate}
       />
 
-      <SectionTitle>排序方式</SectionTitle>
-      <Row>
-        <Chip label="按时间" selected={sortMode === 'time'} onPress={() => setSortMode('time')} />
-        <Chip label="按路线序号" selected={sortMode === 'route'} onPress={() => setSortMode('route')} />
-      </Row>
-
       <SectionTitle>{formatDate(selectedDate)} 的预约{rows.length > 0 ? `（${rows.length}）` : ''}</SectionTitle>
-      {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="当天暂无预约，点右上角「记预约」添加" /> : (
+      {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="当天暂无预约，点右下角「＋」添加" /> : (
         rows.map((item) => {
           const payTone = item.pay_status === 'paid' ? 'success' : item.pay_status === 'due' ? 'warning' : 'neutral';
           return (
             <TouchableOpacity key={item.id} onPress={() => router.push(`/appointment/${item.id}`)}>
               <Card>
-                <Row>
-                  <Text style={styles.time}>{formatDate(item.start_at)} {formatTime(item.start_at)}</Text>
+                <View style={styles.timeRow}>
+                  <Text style={styles.time}>{formatTime(item.start_at)}</Text>
                   <Badge label={payStatusLabel(item.pay_status)} tone={payTone} />
-                </Row>
+                </View>
                 <Text style={styles.name}>{item.customer_name} · {item.service_type_name}</Text>
                 <Text style={styles.meta}>
                   {item.mode === 'multi' ? `共 ${item.plan_count} 次，已完成 ${item.used_count} 次` : '单次服务'}
@@ -91,9 +82,10 @@ export default function TodayScreen() {
 }
 
 const styles = StyleSheet.create({
-  addButton: { backgroundColor: colors.primary, borderRadius: radius.sm, paddingHorizontal: 14, paddingVertical: 9 },
-  addText: { color: '#FFFFFF', fontWeight: '600', fontSize: 14 },
-  time: { color: colors.primary, fontSize: 14, fontWeight: '600', marginRight: spacing.sm },
+  fabButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  fabText: { color: '#FFFFFF', fontSize: 30, lineHeight: 32, fontWeight: '400' },
+  timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  time: { color: colors.primary, fontSize: 15, fontWeight: '600' },
   name: { color: colors.text, fontSize: 16, fontWeight: '600', marginTop: spacing.sm },
   meta: { color: colors.muted, fontSize: 13, marginTop: spacing.xs },
 });

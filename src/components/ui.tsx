@@ -12,16 +12,19 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, spacing } from '../theme.ts';
 
-export function Screen({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+export function Screen({ title, children, action, fab }: { title?: string; children: ReactNode; action?: ReactNode; fab?: ReactNode }) {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.h1}>{title}</Text>
-        {action}
-      </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {title ? (
+        <View style={styles.header}>
+          <Text style={styles.h1}>{title}</Text>
+          {action}
+        </View>
+      ) : null}
+      <ScrollView contentContainerStyle={[styles.content, !title && styles.contentNoHeader]} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
+      {fab ? <View style={styles.fab}>{fab}</View> : null}
     </SafeAreaView>
   );
 }
@@ -138,6 +141,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.lg },
   h1: { fontSize: 22, fontWeight: '600', color: colors.text },
   content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  contentNoHeader: { paddingTop: spacing.md },
+  fab: { position: 'absolute', right: spacing.lg, bottom: spacing.xl },
   card: { backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.lg, marginBottom: spacing.md, borderWidth: 1, borderColor: colors.border },
   section: { fontSize: 14, fontWeight: '600', color: colors.muted, marginTop: spacing.lg, marginBottom: spacing.sm },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, alignItems: 'center' },

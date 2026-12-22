@@ -32,7 +32,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <Screen title="设置">
+    <Screen>
       <SectionTitle>服务类型与价格（自行维护）</SectionTitle>
       {loading ? <Loading /> : types.map((t) => (
         <Card key={t.id}>
