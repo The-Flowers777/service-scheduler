@@ -98,6 +98,22 @@ export default function SettingsScreen() {
       <Card>
         <GhostButton title="导入 / 导出与备份" onPress={() => router.push('/backup')} />
       </Card>
+
+      <SectionTitle>关于</SectionTitle>
+      <Card>
+        <Row>
+          <Text style={s.aboutLabel}>开发者</Text>
+          <Text style={s.aboutValue}>那时花开</Text>
+        </Row>
+        <Row>
+          <Text style={s.aboutLabel}>版本</Text>
+          <Text style={s.aboutValue}>v1.0.0.0（芋含专版）</Text>
+        </Row>
+        <Row>
+          <Text style={s.aboutLabel}>日期</Text>
+          <Text style={s.aboutValue}>2026.12</Text>
+        </Row>
+      </Card>
     </Screen>
   );
 }
@@ -109,5 +125,7 @@ function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => n
     sub: { color: c.text, fontSize: fs(15), fontWeight: '600', marginBottom: spacing.md },
     fieldLabel: { color: c.muted, fontSize: fs(13), marginBottom: spacing.sm },
     hint: { color: c.muted, fontSize: fs(12), marginTop: spacing.md, lineHeight: 18 },
+    aboutLabel: { color: c.muted, fontSize: fs(14), marginBottom: spacing.sm },
+    aboutValue: { color: c.text, fontSize: fs(14), flex: 1, textAlign: 'right', marginBottom: spacing.sm },
   });
 }
