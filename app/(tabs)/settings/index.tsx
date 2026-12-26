@@ -96,7 +96,7 @@ export default function SettingsScreen() {
 
       <SectionTitle>数据</SectionTitle>
       <Card>
-        <GhostButton title="导入 / 导出与备份" onPress={() => router.push('/backup/index')} />
+        <GhostButton title="导入 / 导出与备份" onPress={() => router.push('/backup')} />
       </Card>
     </Screen>
   );
