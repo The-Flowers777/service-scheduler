@@ -11,8 +11,9 @@
 | 导航 | Expo Router（4 Tab + 详情/表单页） |
 | 存储 | expo-sqlite（5 张表 + 版本迁移 + 事务）；偏好存 expo-sqlite/kv-store |
 | 可选云端 AI | expo-audio 录音（≤60s）；自建代理转发百度 ASR + 智谱 GLM-4-Flash；未配置时纯本地规则 |
-| 主题 | 自研 design system：浅色/深色/跟随系统 + 4 档字号 |
-| 构建 | EAS Build（AAB 上架 / APK 直装） |
+| 主题 | 自研 design system v1.4：深蓝×青瓷×琥珀双主题 + 渐变头图 + 4 档字号 |
+| 图标 / 渐变 | @expo/vector-icons（Ionicons）、expo-linear-gradient |
+| 构建 | GitHub Actions（Linux 云端免费自动构建已签名 APK）+ EAS Build |
 
 最低 Android 7.0（API 24），targetSdk 37。
 
@@ -42,7 +43,7 @@ npx tsc --noEmit
 ```
 app/                    # Expo Router 路由（页面）
   (tabs)/               # 4 个主 Tab：today / customers / stats / settings
-  appointment/          # 记预约、预约详情
+  appointment/          # 记预约、修改预约、预约详情
   customer/             # 新建客户、客户详情
   visit/                # 服务记录
   backup/               # 导入导出
@@ -58,7 +59,7 @@ src/
   theme.ts              # 双主题色板 + 字号档位（纯数据）
   utils/                # 日期、金额（整数分）、ID
 proxy/                  # Cloudflare Worker 代理源码 + 部署说明（密钥只放这里）
-tests/                  # Node 原生测试（58 用例）
+tests/                  # Node 原生测试（69 用例）
 assets/images/          # App 图标与自适应图标（PNG）
 ```
 
@@ -70,9 +71,10 @@ assets/images/          # App 图标与自适应图标（PNG）
 2. **单次 / 多天多次**：单次生成 1 条服务记录；多天多次按天生成 N 条，每条可单独完成/跳过/改期。全部处理完才触发应收。
 3. **金额**：一律以「分」整数存储，展示时除以 100，避免浮点误差。预约保存下单时的价格快照，改价不影响历史。
 4. **排序**：预约按时间；客户按手动路线序号（离线可靠）。
+   - **修改 / 删除联动**：多次多天预约删除时二次确认「仅删本次」或「删除整笔」，删除后自动重排次数并推导收费状态；已收款禁止删除，且只允许改联系信息与备注。
 5. **备份**：JSON 全量导出/导入，含版本与字段校验；数据只在本地，卸载即丢失，请定期导出。
 
-## 设置页说明
+## 设置页说明（外观 / 服务类型 / 云端 AI / 数据备份导出 / 关于 App）
 
 - **服务类型与价格**：默认仅「输液 / 换药」两项，默认价 15 元；可自行新增、改名、改价、停用。
 - **主题模式**：浅色 / 深色 / 跟随系统，即时生效，全 App 元素一致。
@@ -82,7 +84,7 @@ assets/images/          # App 图标与自适应图标（PNG）
 ## 验证
 
 ```bash
-npm test            # 58/58 通过
+npm test            # 69/69 通过
 npx tsc --noEmit    # 零错误
 npx expo-doctor     # 20/20
 npx expo export --platform android   # 打包成功

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useColorScheme } from 'react-native';
-import { resolvePalette, scaleFont, spacing, radius, type Palette } from '../theme.ts';
+import { darkPalette, resolvePalette, scaleFont, spacing, radius, type Palette } from '../theme.ts';
 import { useSettingsStore } from '../store/settings.ts';
 
 /**
@@ -24,7 +24,7 @@ export function useAppTheme(): {
     return {
       c,
       fs: (size: number) => scaleFont(size, fontSize),
-      isDark: c.bg === '#0B1020',
+      isDark: c === darkPalette,
       spacing,
       radius,
     };

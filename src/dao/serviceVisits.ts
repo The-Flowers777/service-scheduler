@@ -8,6 +8,15 @@ export async function listVisits(db: SQLiteDatabase, appointmentId: string): Pro
   );
 }
 
+/** 某天全部上门记录，用于列表快速定位当天对应的单次服务（避免逐条查询）。 */
+export async function listVisitsInRange(db: SQLiteDatabase, from: number, to: number): Promise<ServiceVisit[]> {
+  return db.getAllAsync<ServiceVisit>(
+    'SELECT * FROM service_visits WHERE scheduled_at BETWEEN ? AND ? ORDER BY appointment_id, visit_seq ASC',
+    from,
+    to,
+  );
+}
+
 export async function getVisit(db: SQLiteDatabase, id: string): Promise<ServiceVisit | null> {
   return db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ?', id) ?? null;
 }

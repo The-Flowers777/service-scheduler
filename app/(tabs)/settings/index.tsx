@@ -1,8 +1,10 @@
 import React, { useCallback, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
-import { CollapsibleCard, Chip, Field, GhostButton, Loading, PrimaryButton, Row, Screen } from '../../../src/components/ui.tsx';
+import { Chip, CollapsibleCard, Field, GhostButton, GroupTitle, Loading, PrimaryButton, Row, Screen } from '../../../src/components/ui.tsx';
 import { createServiceType, listServiceTypes, updateServiceType } from '../../../src/dao/serviceTypes.ts';
 import type { ServiceType } from '../../../src/db/types.ts';
 import { aiErrorText, isAiEndpointValid } from '../../../src/domain/ai.ts';
@@ -12,10 +14,12 @@ import { useSettingsStore } from '../../../src/store/settings.ts';
 import { FONT_SIZE_OPTIONS, THEME_MODE_OPTIONS } from '../../../src/theme.ts';
 import { formatCents, yuanToCents } from '../../../src/utils/money.ts';
 
+const APP_VERSION = 'v1.4.0';
+
 export default function SettingsScreen() {
   const db = useSQLiteContext();
-  const { c, fs, spacing } = useAppTheme();
-  const s = makeStyles(c, fs, spacing);
+  const { c, fs, spacing, radius } = useAppTheme();
+  const s = makeStyles(c, fs, spacing, radius);
   const themeMode = useSettingsStore((st) => st.themeMode);
   const fontSize = useSettingsStore((st) => st.fontSize);
   const setThemeMode = useSettingsStore((st) => st.setThemeMode);
@@ -93,8 +97,21 @@ export default function SettingsScreen() {
 
   return (
     <Screen>
-      {/* 全部卡片默认收起，点击标题行展开设置或详情 */}
-      <CollapsibleCard title="外观" subtitle={`${modeLabel} · 字体${fontLabel}`}>
+      <LinearGradient colors={[c.heroFrom, c.heroTo]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.brand}>
+        <View style={s.brandIcon}>
+          <Ionicons name="medkit-outline" size={26} color="#FFFFFF" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.brandTitle}>上门预约</Text>
+          <Text style={s.brandSub}>客户 · 排期 · 收费</Text>
+        </View>
+        <View style={s.versionPill}>
+          <Text style={s.versionText}>{APP_VERSION}</Text>
+        </View>
+      </LinearGradient>
+
+      <GroupTitle icon="color-palette-outline" title="外观" />
+      <CollapsibleCard icon="color-palette-outline" title="主题与字体" subtitle={`${modeLabel} · 字体${fontLabel}`}>
         <Text style={s.fieldLabel}>主题模式</Text>
         <Row>
           {THEME_MODE_OPTIONS.map((opt) => (
@@ -110,32 +127,42 @@ export default function SettingsScreen() {
         <Text style={s.hint}>设置即时生效，文字与配色在全 App 保持一致。</Text>
       </CollapsibleCard>
 
-      {loading ? <Loading /> : types.map((t) => (
+      <GroupTitle icon="medkit-outline" title="服务类型" />
+      {loading ? <Loading /> : (
         <CollapsibleCard
-          key={t.id}
-          title={t.name}
-          subtitle={`${formatCents(t.default_price_cents)} / 次 · ${t.active ? '启用中' : '已停用'}`}
+          icon="medkit-outline"
+          title="输液 · 换药 · 自定义"
+          subtitle={`共 ${types.length} 项 · 默认价可自行维护`}
         >
+          {types.map((t) => (
+            <View key={t.id} style={s.typeRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.typeName}>{t.name}</Text>
+                <Text style={s.typeMeta}>{formatCents(t.default_price_cents)} / 次 · {t.active ? '启用中' : '已停用'}</Text>
+              </View>
+              <GhostButton title="编辑" icon="create-outline" onPress={() => startEdit(t)} />
+              <GhostButton title={t.active ? '停用' : '启用'} onPress={() => { void updateServiceType(db, t.id, { active: t.active ? 0 : 1 }).then(reload); }} />
+            </View>
+          ))}
+          <View style={s.divider} />
+          <Text style={s.fieldLabel}>{editingId ? '编辑服务类型' : '新增服务类型'}</Text>
           <Row>
-            <GhostButton title="编辑" onPress={() => startEdit(t)} />
-            <GhostButton title={t.active ? '停用' : '启用'} onPress={() => { void updateServiceType(db, t.id, { active: t.active ? 0 : 1 }).then(reload); }} />
+            <View style={s.half}>
+              <Field compact label="名称" value={name} onChangeText={setName} placeholder="如：输液" />
+            </View>
+            <View style={s.half}>
+              <Field compact label="默认价格（元）" value={price} onChangeText={setPrice} keyboardType="numeric" placeholder="15" />
+            </View>
+          </Row>
+          <Row>
+            <PrimaryButton title={editingId ? '更新' : '保存服务'} onPress={() => { void saveType(); }} disabled={!name.trim()} />
+            {editingId ? <GhostButton title="取消编辑" onPress={resetForm} /> : null}
           </Row>
         </CollapsibleCard>
-      ))}
+      )}
 
-      <CollapsibleCard
-        title={editingId ? '编辑服务类型' : '新增服务类型'}
-        subtitle={editingId ? '修改名称或默认价格' : '可自行维护服务项目与默认价'}
-      >
-        <Field compact label="名称" value={name} onChangeText={setName} placeholder="如：输液" />
-        <Field compact label="默认价格（元）" value={price} onChangeText={setPrice} keyboardType="numeric" placeholder="15" />
-        <Row>
-          <PrimaryButton title={editingId ? '更新' : '保存'} onPress={() => { void saveType(); }} disabled={!name.trim()} />
-          {editingId ? <GhostButton title="取消编辑" onPress={resetForm} /> : null}
-        </Row>
-      </CollapsibleCard>
-
-      <CollapsibleCard title="云端 AI（可选）" subtitle={aiStatus}>
+      <GroupTitle icon="sparkles-outline" title="云端 AI" />
+      <CollapsibleCard icon="sparkles-outline" title="语音与智能填充（可选）" subtitle={aiStatus}>
         <Text style={s.fieldLabel}>云端智能填充</Text>
         <Row>
           <Chip label="开启" selected={aiFillEnabled} onPress={() => setAiFillEnabled(true)} />
@@ -159,24 +186,26 @@ export default function SettingsScreen() {
         <Field compact label="代理服务地址" value={aiEndpoint} onChangeText={(v) => { setAiEndpoint(v); setPingState('idle'); setPingText(''); }} placeholder="https://xxx.workers.dev" keyboardType="url" autoCapitalize="none" />
         <Field compact label="访问口令" value={aiToken} onChangeText={(v) => { setAiToken(v); setPingState('idle'); setPingText(''); }} placeholder="与代理 AI_TOKEN 一致" secure autoCapitalize="none" />
         <Row>
-          <GhostButton title={pingState === 'busy' ? '连接中…' : '测试连接'} onPress={() => { void testConnection(); }} />
+          <GhostButton title={pingState === 'busy' ? '连接中…' : '测试连接'} icon="flash-outline" onPress={() => { void testConnection(); }} />
         </Row>
         {pingText ? <Text style={[s.aiHint, { color: pingState === 'err' ? c.danger : c.success }]}>{pingText}</Text> : null}
         <Text style={s.aiNote}>厂商密钥只保存在你自建的代理（仓库 proxy/worker.js，可免费部署到 Cloudflare Workers）；App 与仓库均不内置 Key。仅上传当次口述的一句话或短录音，不上传客户档案、病史与金额。</Text>
       </CollapsibleCard>
 
-      <CollapsibleCard title="数据" subtitle="导入 / 导出与备份">
-        <GhostButton title="导入 / 导出与备份" onPress={() => router.push('/backup')} />
+      <GroupTitle icon="archive-outline" title="数据备份导出" />
+      <CollapsibleCard icon="archive-outline" title="导入 / 导出与备份" subtitle="备份文件可随时恢复到本机">
+        <GhostButton title="进入导入导出" icon="folder-open-outline" onPress={() => router.push('/backup')} />
       </CollapsibleCard>
 
-      <CollapsibleCard title="关于" subtitle="v1.3.0（芋含专版）· 那时花开">
+      <GroupTitle icon="information-circle-outline" title="关于 App" />
+      <CollapsibleCard icon="information-circle-outline" title="上门预约" subtitle={`${APP_VERSION}（芋含专版）· 那时花开`}>
         <Row>
           <Text style={s.aboutLabel}>开发者</Text>
           <Text style={s.aboutValue}>那时花开</Text>
         </Row>
         <Row>
           <Text style={s.aboutLabel}>版本</Text>
-          <Text style={s.aboutValue}>v1.3.0（芋含专版）</Text>
+          <Text style={s.aboutValue}>{APP_VERSION}（芋含专版）</Text>
         </Row>
         <Row>
           <Text style={s.aboutLabel}>日期</Text>
@@ -187,13 +216,29 @@ export default function SettingsScreen() {
   );
 }
 
-function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number, spacing: { xs: number; sm: number; md: number; lg: number; xl: number }) {
+function makeStyles(
+  c: ReturnType<typeof useAppTheme>['c'],
+  fs: (n: number) => number,
+  spacing: { xs: number; sm: number; md: number; lg: number; xl: number },
+  radius: { sm: number; md: number; lg: number },
+) {
   return StyleSheet.create({
+    brand: { borderRadius: radius.lg, padding: spacing.lg, marginBottom: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+    brandIcon: { width: 46, height: 46, borderRadius: 14, backgroundColor: '#FFFFFF22', alignItems: 'center', justifyContent: 'center' },
+    brandTitle: { color: '#FFFFFF', fontSize: fs(20), fontWeight: '700' },
+    brandSub: { color: '#D9E9F2', fontSize: fs(11), marginTop: 2 },
+    versionPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.lg, backgroundColor: '#FFFFFF22' },
+    versionText: { color: '#FFFFFF', fontSize: fs(11), fontWeight: '600' },
     fieldLabel: { color: c.muted, fontSize: fs(13), marginBottom: spacing.sm },
     hint: { color: c.muted, fontSize: fs(12), marginTop: spacing.md, lineHeight: 18 },
     aiHint: { color: c.muted, fontSize: fs(12), marginTop: spacing.sm, lineHeight: 18 },
     aiNote: { color: c.muted, fontSize: fs(11), marginTop: spacing.sm, lineHeight: 16 },
     aboutLabel: { color: c.muted, fontSize: fs(14), marginBottom: spacing.sm },
     aboutValue: { color: c.text, fontSize: fs(14), flex: 1, textAlign: 'right', marginBottom: spacing.sm },
+    typeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 },
+    typeName: { color: c.text, fontSize: fs(15), fontWeight: '600' },
+    typeMeta: { color: c.muted, fontSize: fs(12), marginTop: 2 },
+    divider: { height: 1, backgroundColor: c.border, marginVertical: spacing.sm },
+    half: { flex: 1 },
   });
 }

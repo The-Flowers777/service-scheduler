@@ -2,7 +2,7 @@
   "expo": {
     "name": "上门预约",
     "slug": "service-scheduler",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "scheme": "servicescheduler",

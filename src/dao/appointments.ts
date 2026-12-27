@@ -1,5 +1,6 @@
 import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
-import type { Appointment, AppointmentDetail, CreateAppointmentInput, ServiceVisit } from '../db/types.ts';
+import type { Appointment, AppointmentDetail, AppointmentMode, CreateAppointmentInput, Customer, ServiceVisit } from '../db/types.ts';
+import { reconcileAfterDeleteOne, reconcileVisitPlan } from '../domain/appointmentEdit.ts';
 import { nextPayStatusOnCompletion } from '../domain/billing.ts';
 import { generateVisitTimes } from '../domain/schedule.ts';
 import { uid } from '../utils/id.ts';
@@ -246,4 +247,130 @@ export async function deleteAppointment(db: SQLiteDatabase, appointmentId: strin
     await db.runAsync('DELETE FROM service_visits WHERE appointment_id = ?', appointmentId);
     await db.runAsync('DELETE FROM appointments WHERE id = ?', appointmentId);
   });
+}
+
+export interface UpdateAppointmentPatch {
+  customerName?: string;
+  customerPhone?: string | null;
+  customerAddress?: string | null;
+  serviceTypeId?: string | null;
+  serviceTypeName?: string;
+  startAt?: number;
+  mode?: AppointmentMode;
+  planCount?: number;
+  priceCents?: number;
+  note?: string | null;
+}
+
+/** 修改预约：客户信息、服务类型、日期/次数与备注；已收款仅允许改联系方式/地址/备注。 */
+export async function updateAppointment(db: SQLiteDatabase, appointmentId: string, patch: UpdateAppointmentPatch): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    const appt = await getAppointment(db, appointmentId);
+    if (!appt) throw new Error('预约不存在');
+    const visits = await listVisits(db, appointmentId);
+    const ts = Date.now();
+    const paid = appt.pay_status === 'paid';
+    const structural = patch.startAt != null || patch.mode != null || patch.planCount != null;
+    const serviceOrPrice = patch.serviceTypeId !== undefined || patch.serviceTypeName !== undefined || patch.priceCents != null;
+    if (paid && (structural || serviceOrPrice)) throw new Error('已收款的预约不能修改日期、次数、服务或价格');
+
+    const customer = await db.getFirstAsync<Customer>('SELECT * FROM customers WHERE id = ?', appt.customer_id);
+    if (customer) {
+      await db.runAsync(
+        'UPDATE customers SET name=?, phone=?, address=?, updated_at=? WHERE id=?',
+        patch.customerName?.trim() || customer.name,
+        patch.customerPhone !== undefined ? (patch.customerPhone?.trim() || null) : customer.phone,
+        patch.customerAddress !== undefined ? (patch.customerAddress?.trim() || null) : customer.address,
+        ts, appt.customer_id,
+      );
+    }
+
+    let startAt = appt.start_at;
+    let mode = appt.mode;
+    let planCount = appt.plan_count;
+    let usedCount = appt.used_count;
+    let endAt = appt.end_at;
+    let status = appt.status;
+    let payStatus = appt.pay_status;
+
+    if (structural) {
+      startAt = patch.startAt ?? (visits[0]?.scheduled_at ?? appt.start_at);
+      mode = patch.mode ?? appt.mode;
+      planCount = mode === 'single' ? 1 : Math.max(2, Math.min(14, patch.planCount ?? appt.plan_count));
+      const plan = reconcileVisitPlan({
+        existing: visits, mode, planCount, startAt,
+        paid: false, cancelled: appt.status === 'cancelled',
+      });
+      for (const v of plan.keep) {
+        await db.runAsync(
+          'UPDATE service_visits SET visit_seq=?, scheduled_at=?, updated_at=? WHERE id=?',
+          v.visit_seq, v.scheduled_at, ts, v.id,
+        );
+      }
+      for (const vid of plan.deleteIds) {
+        await db.runAsync('DELETE FROM service_visits WHERE id = ?', vid);
+      }
+      for (const v of plan.add) {
+        await db.runAsync(
+          `INSERT INTO service_visits
+            (id, appointment_id, visit_seq, scheduled_at, actual_start, duration_min, status, note, created_at, updated_at)
+           VALUES (?, ?, ?, ?, NULL, NULL, 'planned', NULL, ?, ?)`,
+          uid(), appointmentId, v.visit_seq, v.scheduled_at, ts, ts,
+        );
+      }
+      planCount = plan.planCount;
+      usedCount = plan.usedCount;
+      startAt = plan.startAt;
+      endAt = plan.endAt;
+      status = plan.status;
+      payStatus = plan.payStatus;
+    }
+
+    await db.runAsync(
+      `UPDATE appointments SET
+        service_type_id=?, service_type_name=?, mode=?, start_at=?, end_at=?,
+        plan_count=?, used_count=?, price_cents=?, status=?, pay_status=?, note=?, updated_at=?
+       WHERE id=?`,
+      patch.serviceTypeId !== undefined ? patch.serviceTypeId : appt.service_type_id,
+      patch.serviceTypeName ?? appt.service_type_name,
+      mode, startAt, endAt, planCount, usedCount,
+      patch.priceCents ?? appt.price_cents,
+      status, payStatus,
+      patch.note !== undefined ? (patch.note?.trim() || null) : appt.note,
+      ts, appointmentId,
+    );
+  });
+}
+
+/** 多天多次中仅删除一次上门：联动重排次数/收费状态；若删完则整单删除。 */
+export async function deleteVisitOnly(db: SQLiteDatabase, visitId: string): Promise<{ appointmentId: string; remainingVisits: number }> {
+  let result!: { appointmentId: string; remainingVisits: number };
+  await db.withTransactionAsync(async () => {
+    const visit = await db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ?', visitId);
+    if (!visit) throw new Error('服务记录不存在');
+    const appt = await getAppointment(db, visit.appointment_id);
+    if (!appt) throw new Error('预约不存在');
+    if (appt.pay_status === 'paid') throw new Error('已收款的预约不能删除上门记录');
+    const visits = await listVisits(db, appt.id);
+    const derived = reconcileAfterDeleteOne({
+      existing: visits, deleteVisitId: visitId, cancelled: appt.status === 'cancelled',
+    });
+    const ts = Date.now();
+    await db.runAsync('DELETE FROM service_visits WHERE id = ?', visitId);
+    if (derived.remainingVisits === 0) {
+      await db.runAsync('DELETE FROM appointments WHERE id = ?', appt.id);
+    } else {
+      const rest = visits.filter((v) => v.id !== visitId).sort((a, b) => a.visit_seq - b.visit_seq);
+      for (let i = 0; i < rest.length; i += 1) {
+        await db.runAsync('UPDATE service_visits SET visit_seq=?, updated_at=? WHERE id=?', i + 1, ts, rest[i].id);
+      }
+      await db.runAsync(
+        `UPDATE appointments SET mode=?, start_at=?, end_at=?, plan_count=?, used_count=?, status=?, pay_status=?, updated_at=? WHERE id=?`,
+        derived.mode, derived.startAt, derived.endAt, derived.planCount, derived.usedCount,
+        derived.status, derived.payStatus, ts, appt.id,
+      );
+    }
+    result = { appointmentId: appt.id, remainingVisits: derived.remainingVisits };
+  });
+  return result;
 }

@@ -1,5 +1,7 @@
 import React, { useState, type ReactNode } from 'react';
 import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   ActivityIndicator,
   ScrollView,
@@ -15,6 +17,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppTheme } from '../hooks/useAppTheme.ts';
 
+type IconName = keyof typeof Ionicons.glyphMap;
+
 /** 页面容器：全 App 无顶部标题行；详情页通过 back 显示极简返回入口；fab 为右下悬浮按钮。 */
 export function Screen({ children, back = false, fab, contentStyle }: {
   children: ReactNode;
@@ -28,7 +32,8 @@ export function Screen({ children, back = false, fab, contentStyle }: {
     <SafeAreaView style={[s.safe, { backgroundColor: c.bg }]} edges={['top']}>
       {back ? (
         <TouchableOpacity style={s.backRow} onPress={() => router.back()} accessibilityRole="button">
-          <Text style={s.backText}>‹ 返回</Text>
+          <Ionicons name="chevron-back" size={fs(18)} color={c.primary} />
+          <Text style={s.backText}>返回</Text>
         </TouchableOpacity>
       ) : null}
       <ScrollView contentContainerStyle={[s.content, contentStyle]} keyboardShouldPersistTaps="handled">
@@ -39,10 +44,22 @@ export function Screen({ children, back = false, fab, contentStyle }: {
   );
 }
 
-/** 默认收起的卡片：标题行显示摘要，点击展开详细内容。 */
-export function CollapsibleCard({ title, subtitle, children }: {
+/** 带图标的分组标题，用于设置页等模块分区 */
+export function GroupTitle({ icon, title }: { icon?: IconName; title: string }) {
+  const { c, fs, spacing } = useAppTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.lg, marginBottom: spacing.sm }}>
+      {icon ? <Ionicons name={icon} size={fs(15)} color={c.accent} /> : null}
+      <Text style={{ fontSize: fs(13), fontWeight: '600', color: c.muted, letterSpacing: 0.4 }}>{title}</Text>
+    </View>
+  );
+}
+
+/** 默认收起的卡片：标题行显示摘要与图标，点击展开详细内容。 */
+export function CollapsibleCard({ title, subtitle, icon, children }: {
   title: string;
   subtitle?: string;
+  icon?: IconName;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -56,27 +73,37 @@ export function CollapsibleCard({ title, subtitle, children }: {
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
       >
+        {icon ? (
+          <View style={s.iconBox}>
+            <Ionicons name={icon} size={fs(18)} color={c.primary} />
+          </View>
+        ) : null}
         <View style={{ flex: 1 }}>
           <Text style={s.collapsibleTitle}>{title}</Text>
           {subtitle ? <Text style={s.collapsibleSubtitle} numberOfLines={1}>{subtitle}</Text> : null}
         </View>
-        <Text style={s.collapsibleArrow}>{open ? '⌄' : '›'}</Text>
+        <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={fs(18)} color={c.primary} />
       </TouchableOpacity>
       {open ? <View style={s.collapsibleBody}>{children}</View> : null}
     </View>
   );
 }
 
-export function Card({ children, style }: { children: ReactNode; style?: object }) {
+export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { c, fs, spacing, radius } = useAppTheme();
   const s = makeStyles(c, fs, spacing, radius);
   return <View style={[s.card, style]}>{children}</View>;
 }
 
-export function SectionTitle({ children }: { children: ReactNode }) {
+export function SectionTitle({ children, icon }: { children: ReactNode; icon?: IconName }) {
   const { c, fs, spacing } = useAppTheme();
   const s = makeStyles(c, fs, spacing);
-  return <Text style={s.section}>{children}</Text>;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.md, marginBottom: spacing.sm }}>
+      {icon ? <Ionicons name={icon} size={fs(15)} color={c.accent} /> : null}
+      <Text style={s.section}>{children}</Text>
+    </View>
+  );
 }
 
 export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
@@ -87,16 +114,19 @@ export function Chip({
   label,
   selected = false,
   onPress,
+  icon,
 }: {
   label: string;
   selected?: boolean;
   onPress?: () => void;
+  icon?: IconName;
 }) {
-  const { c, fs, radius, spacing } = useAppTheme();
+  const { c, fs, radius } = useAppTheme();
   return (
     <TouchableOpacity
       style={{
-        paddingVertical: 6, paddingHorizontal: 12, borderRadius: radius.lg,
+        flexDirection: 'row', alignItems: 'center', gap: 4,
+        paddingVertical: 7, paddingHorizontal: 13, borderRadius: radius.lg,
         backgroundColor: selected ? c.primary : c.surfaceAlt,
         borderWidth: 1, borderColor: selected ? c.primary : c.border,
       }}
@@ -104,33 +134,60 @@ export function Chip({
       disabled={!onPress}
       accessibilityRole="button"
     >
+      {icon ? <Ionicons name={icon} size={fs(13)} color={selected ? c.onPrimary : c.muted} /> : null}
       <Text style={{ fontSize: fs(14), color: selected ? c.onPrimary : c.muted, fontWeight: selected ? '600' : '400' }}>{label}</Text>
     </TouchableOpacity>
   );
 }
 
-export function PrimaryButton({ title, onPress, disabled = false }: { title: string; onPress: () => void; disabled?: boolean }) {
+export function PrimaryButton({ title, onPress, disabled = false, icon }: {
+  title: string;
+  onPress: () => void;
+  disabled?: boolean;
+  icon?: IconName;
+}) {
   const { c, fs, radius, spacing } = useAppTheme();
   return (
     <TouchableOpacity
-      style={{ backgroundColor: c.primary, borderRadius: radius.md, paddingVertical: 11, alignItems: 'center', marginTop: spacing.sm, opacity: disabled ? 0.5 : 1 }}
+      style={{ borderRadius: radius.md, overflow: 'hidden', marginTop: spacing.sm, opacity: disabled ? 0.5 : 1 }}
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
     >
-      <Text style={{ color: c.onPrimary, fontSize: fs(16), fontWeight: '600' }}>{title}</Text>
+      <LinearGradient
+        colors={[c.primary, c.primaryEnd]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={{ flexDirection: 'row', paddingVertical: 12, alignItems: 'center', justifyContent: 'center', gap: 6 }}
+      >
+        {icon ? <Ionicons name={icon} size={fs(16)} color={c.onPrimary} /> : null}
+        <Text style={{ color: c.onPrimary, fontSize: fs(16), fontWeight: '600' }}>{title}</Text>
+      </LinearGradient>
     </TouchableOpacity>
   );
 }
 
-export function GhostButton({ title, onPress, danger = false }: { title: string; onPress: () => void; danger?: boolean }) {
+export function GhostButton({ title, onPress, danger = false, icon }: {
+  title: string;
+  onPress: () => void;
+  danger?: boolean;
+  icon?: IconName;
+}) {
   const { c, fs, radius } = useAppTheme();
-  const tint = danger ? c.danger : c.muted;
+  const tint = danger ? c.danger : c.primary;
   return (
     <TouchableOpacity
-      style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: radius.sm, borderWidth: 1, borderColor: tint }}
+      style={{
+        flexDirection: 'row', alignItems: 'center', gap: 4,
+        paddingVertical: 9, paddingHorizontal: 13, borderRadius: radius.sm,
+        borderWidth: 1, borderColor: danger ? c.dangerSoft : c.border,
+        backgroundColor: danger ? c.dangerSoft : c.surfaceAlt,
+      }}
       onPress={onPress}
+      accessibilityRole="button"
     >
-      <Text style={{ color: tint, fontSize: fs(14) }}>{title}</Text>
+      {icon ? <Ionicons name={icon} size={fs(14)} color={tint} /> : null}
+      <Text style={{ color: tint, fontSize: fs(14), fontWeight: '500' }}>{title}</Text>
     </TouchableOpacity>
   );
 }
@@ -184,26 +241,29 @@ export function Field({
   );
 }
 
-export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'primary' }) {
+export function Badge({ label, tone = 'neutral' }: { label: string; tone?: 'neutral' | 'success' | 'warning' | 'danger' | 'primary' | 'accent' }) {
   const { c, fs, radius } = useAppTheme();
-  const palette = {
-    neutral: c.surfaceAlt,
-    success: c.success,
-    warning: c.warning,
-    danger: c.danger,
-    primary: c.primary,
+  const stylesByTone = {
+    neutral: { bg: c.surfaceAlt, fg: c.muted },
+    success: { bg: c.successSoft, fg: c.success },
+    warning: { bg: c.warningSoft, fg: c.warning },
+    danger: { bg: c.dangerSoft, fg: c.danger },
+    primary: { bg: c.primarySoft, fg: c.primary },
+    accent: { bg: c.accentSoft, fg: c.accent },
   };
+  const { bg, fg } = stylesByTone[tone];
   return (
-    <View style={{ backgroundColor: palette[tone], borderRadius: radius.sm, paddingHorizontal: 8, paddingVertical: 4 }}>
-      <Text style={{ color: c.onPrimary, fontSize: fs(12), fontWeight: '600' }}>{label}</Text>
+    <View style={{ backgroundColor: bg, borderRadius: radius.sm, paddingHorizontal: 9, paddingVertical: 4 }}>
+      <Text style={{ color: fg, fontSize: fs(12), fontWeight: '600' }}>{label}</Text>
     </View>
   );
 }
 
-export function EmptyState({ text }: { text: string }) {
+export function EmptyState({ text, icon = 'calendar-clear-outline' }: { text: string; icon?: IconName }) {
   const { c, fs } = useAppTheme();
   return (
-    <View style={{ alignItems: 'center', paddingVertical: 48 }}>
+    <View style={{ alignItems: 'center', paddingVertical: 42, gap: 8 }}>
+      <Ionicons name={icon} size={fs(32)} color={c.muted} />
       <Text style={{ color: c.muted, fontSize: fs(14) }}>{text}</Text>
     </View>
   );
@@ -222,19 +282,24 @@ const styles = StyleSheet.create({
 
 /** 与主题相关的样式按当前色板生成，避免模块级固化配色。 */
 function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number, spacing: { xs: number; sm: number; md: number; lg: number; xl: number }, radius?: { sm: number; md: number; lg: number }) {
-  const r = radius ?? { sm: 8, md: 12, lg: 16 };
+  const r = radius ?? { sm: 8, md: 14, lg: 18 };
   return StyleSheet.create({
     safe: { flex: 1 },
-    backRow: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, alignSelf: 'flex-start' },
+    backRow: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: spacing.lg, paddingTop: spacing.sm, alignSelf: 'flex-start' },
     backText: { color: c.primary, fontSize: fs(14), fontWeight: '600' },
     content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
     fab: { position: 'absolute', right: spacing.lg, bottom: spacing.xl },
-    card: { backgroundColor: c.surface, borderRadius: r.md, padding: spacing.lg, marginBottom: spacing.md, borderWidth: 1, borderColor: c.border },
+    card: {
+      backgroundColor: c.surface, borderRadius: r.md, padding: spacing.lg,
+      marginBottom: spacing.md, borderWidth: 1, borderColor: c.border,
+      shadowColor: c.shadow, shadowOpacity: 0.06, shadowOffset: { width: 0, height: 2 },
+      shadowRadius: 8, elevation: 2,
+    },
+    iconBox: { width: 34, height: 34, borderRadius: 10, backgroundColor: c.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: spacing.sm },
     collapsibleHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     collapsibleTitle: { color: c.text, fontSize: fs(16), fontWeight: '600' },
     collapsibleSubtitle: { color: c.muted, fontSize: fs(12), marginTop: 2 },
-    collapsibleArrow: { color: c.primary, fontSize: fs(22), marginLeft: spacing.sm },
     collapsibleBody: { marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: c.border },
-    section: { fontSize: fs(14), fontWeight: '600', color: c.muted, marginTop: spacing.md, marginBottom: spacing.sm },
+    section: { fontSize: fs(14), fontWeight: '600', color: c.muted },
   });
 }

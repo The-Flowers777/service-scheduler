@@ -21,6 +21,7 @@ function RootNavigator() {
         <Stack.Screen name="index" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="appointment/new" />
+        <Stack.Screen name="appointment/edit" />
         <Stack.Screen name="appointment/[id]" />
         <Stack.Screen name="customer/new" />
         <Stack.Screen name="customer/[id]" />

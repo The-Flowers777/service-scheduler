@@ -1,5 +1,5 @@
 /**
- * 设计系统：深浅双主题配色 + 字号档位。
+ * 设计系统 v1.4：深蓝 × 青瓷 × 琥珀 的层次化配色 + 字号档位。
  *
  * 所有颜色与字号只在此文件定义，页面通过 useAppTheme() 取当前主题再取色，
  * 保证「主题切换后界面元素保持一致」。纯数据，便于单测。
@@ -16,52 +16,85 @@ export interface Palette {
   text: string;
   muted: string;
   primary: string;
-  primarySoft: string; // 主色的低对比背景，用于选中态/按钮底
-  onPrimary: string; // 主色背景上的前景文字
+  primaryEnd: string; // 主色渐变的终点（按钮 / FAB）
+  primarySoft: string;
+  onPrimary: string;
+  accent: string; // 青瓷绿：次强调、打点、图表
+  accentSoft: string;
+  gold: string; // 琥珀：待收款 / 高亮标记
+  goldSoft: string;
   success: string;
+  successSoft: string;
   warning: string;
+  warningSoft: string;
   danger: string;
+  dangerSoft: string;
   doneBg: string; // 已完成记录的柔和底色（与未完成区分）
   doneBorder: string;
   doneText: string;
+  heroFrom: string; // 头图 / 统计主卡渐变
+  heroTo: string;
+  shadow: string; // 卡片投影色（按主题区分）
 }
 
-/** 浅色主题：明亮、通透，适合白天户外强光下查看 */
+/** 浅色主题：瓷白底 + 深海蓝主色 + 青瓷点缀，克制而有层次 */
 export const lightPalette: Palette = {
-  bg: '#F4F6FA',
+  bg: '#F3F6FB',
   surface: '#FFFFFF',
-  surfaceAlt: '#EEF1F6',
-  border: '#DCE1EA',
-  text: '#1B2330',
-  muted: '#6B7688',
-  primary: '#2F6BFF',
-  primarySoft: '#E6EEFF',
+  surfaceAlt: '#EDF2F9',
+  border: '#DEE6F1',
+  text: '#14223D',
+  muted: '#657695',
+  primary: '#1B4C8E',
+  primaryEnd: '#0C7D71',
+  primarySoft: '#E2ECF9',
   onPrimary: '#FFFFFF',
-  success: '#17996B',
-  warning: '#C9821A',
-  danger: '#D64545',
-  doneBg: '#E9F5EF',
-  doneBorder: '#BFE0D0',
-  doneText: '#5B7D6E',
+  accent: '#0C7D71',
+  accentSoft: '#DDF3EE',
+  gold: '#C88A2E',
+  goldSoft: '#FBF0DB',
+  success: '#128267',
+  successSoft: '#DCF3EA',
+  warning: '#C17A16',
+  warningSoft: '#FDF0D9',
+  danger: '#D44B4B',
+  dangerSoft: '#FCE7E7',
+  doneBg: '#EAF6F1',
+  doneBorder: '#BFE3D6',
+  doneText: '#427A68',
+  heroFrom: '#163D73',
+  heroTo: '#0D726B',
+  shadow: '#1B2E52',
 };
 
-/** 深色主题：低亮度、低反光，适合夜间/车内上门途中使用 */
+/** 深色主题：午夜蓝底 + 亮蓝与青瓷高光，夜间查看柔和清晰 */
 export const darkPalette: Palette = {
-  bg: '#0B1020',
-  surface: '#151C2E',
-  surfaceAlt: '#222B42',
-  border: '#2E3952',
-  text: '#EDF1F9',
-  muted: '#98A4BB',
-  primary: '#5A8DFF',
-  primarySoft: '#21335C',
+  bg: '#0B1222',
+  surface: '#141E34',
+  surfaceAlt: '#1D2A44',
+  border: '#2B3A59',
+  text: '#EDF3FC',
+  muted: '#97A9C6',
+  primary: '#5D9CFF',
+  primaryEnd: '#2CC7B2',
+  primarySoft: '#1E3459',
   onPrimary: '#FFFFFF',
+  accent: '#3BD0B8',
+  accentSoft: '#153D3B',
+  gold: '#F0B960',
+  goldSoft: '#3B2F1E',
   success: '#3FCB8A',
+  successSoft: '#14372C',
   warning: '#F0B44A',
+  warningSoft: '#3D3020',
   danger: '#F06A6A',
-  doneBg: '#142B24',
-  doneBorder: '#2A5747',
-  doneText: '#8FC4AD',
+  dangerSoft: '#402326',
+  doneBg: '#122D28',
+  doneBorder: '#27584D',
+  doneText: '#8FD0BC',
+  heroFrom: '#153463',
+  heroTo: '#0E635F',
+  shadow: '#000000',
 };
 
 /** 字号档位：倍率作用于全部界面文字，Keep 一致性 */
@@ -84,6 +117,12 @@ export const THEME_MODE_OPTIONS: { key: ThemeMode; label: string }[] = [
   { key: 'dark', label: '深色' },
   { key: 'system', label: '跟随系统' },
 ];
+
+/** 图表 / 服务类型色带，按索引循环取色 */
+export function seriesColor(c: Palette, index: number): string {
+  const list = [c.primary, c.accent, c.gold, c.success, c.warning];
+  return list[Math.abs(index) % list.length];
+}
 
 /** 根据模式与系统配色解析出最终主题（纯函数，可单测） */
 export function resolvePalette(mode: ThemeMode, systemIsDark: boolean): Palette {
@@ -108,8 +147,8 @@ export const spacing = {
 
 export const radius = {
   sm: 8,
-  md: 12,
-  lg: 16,
+  md: 14,
+  lg: 18,
 };
 
 /** 兼容旧导入：默认深色（页面应改用 useAppTheme() 以支持切换） */
