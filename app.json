@@ -2,7 +2,7 @@
   "expo": {
     "name": "上门预约",
     "slug": "service-scheduler",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "scheme": "servicescheduler",
@@ -15,7 +15,8 @@
       },
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.RECEIVE_BOOT_COMPLETED"
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -34,7 +35,14 @@
         }
       ],
       "expo-font",
-      "@react-native-community/datetimepicker"
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "允许使用麦克风进行语音记预约"
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": false

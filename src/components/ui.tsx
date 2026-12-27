@@ -144,6 +144,8 @@ export function Field({
   multiline = false,
   compact = false,
   style,
+  secure = false,
+  autoCapitalize,
 }: {
   label: string;
   value: string;
@@ -153,6 +155,8 @@ export function Field({
   multiline?: boolean;
   compact?: boolean;
   style?: StyleProp<ViewStyle>;
+  secure?: boolean;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
 }) {
   const { c, fs, radius, spacing } = useAppTheme();
   return (
@@ -172,6 +176,9 @@ export function Field({
         placeholderTextColor={c.muted}
         keyboardType={keyboardType}
         multiline={multiline}
+        secureTextEntry={secure}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={false}
       />
     </View>
   );

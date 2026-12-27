@@ -76,13 +76,13 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p artifacts
-          cp android/app/build/outputs/apk/release/*.apk artifacts/service-scheduler-1.2.0.apk
-          ls -lh artifacts/service-scheduler-1.2.0.apk
+          cp android/app/build/outputs/apk/release/*.apk artifacts/service-scheduler-1.3.0.apk
+          ls -lh artifacts/service-scheduler-1.3.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: service-scheduler-android-apk
-          path: artifacts/service-scheduler-1.2.0.apk
+          path: artifacts/service-scheduler-1.3.0.apk
           retention-days: 30
           if-no-files-found: error

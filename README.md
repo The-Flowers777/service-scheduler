@@ -10,6 +10,7 @@
 | 语言 | TypeScript（strict） |
 | 导航 | Expo Router（4 Tab + 详情/表单页） |
 | 存储 | expo-sqlite（5 张表 + 版本迁移 + 事务）；偏好存 expo-sqlite/kv-store |
+| 可选云端 AI | expo-audio 录音（≤60s）；自建代理转发百度 ASR + 智谱 GLM-4-Flash；未配置时纯本地规则 |
 | 主题 | 自研 design system：浅色/深色/跟随系统 + 4 档字号 |
 | 构建 | EAS Build（AAB 上架 / APK 直装） |
 
@@ -51,11 +52,13 @@ src/
   dao/                  # 数据访问层（事务化写操作）
   domain/               # 领域逻辑：收费状态机、排期生成、智能填充、统计、备份
   components/           # UI 组件（主题化 Screen/Card/Chip 等、月历）
-  hooks/                # useAppTheme（主题 + 字号）
+  hooks/                # useAppTheme（主题 + 字号）、useVoiceRecorder
+  services/             # aiClient（云端 AI 代理客户端）
   store/                # zustand：偏好设置（持久化）
   theme.ts              # 双主题色板 + 字号档位（纯数据）
   utils/                # 日期、金额（整数分）、ID
-tests/                  # Node 原生测试（44 用例）
+proxy/                  # Cloudflare Worker 代理源码 + 部署说明（密钥只放这里）
+tests/                  # Node 原生测试（58 用例）
 assets/images/          # App 图标与自适应图标（PNG）
 ```
 
@@ -74,11 +77,12 @@ assets/images/          # App 图标与自适应图标（PNG）
 - **服务类型与价格**：默认仅「输液 / 换药」两项，默认价 15 元；可自行新增、改名、改价、停用。
 - **主题模式**：浅色 / 深色 / 跟随系统，即时生效，全 App 元素一致。
 - **字体大小**：小 / 标准 / 大 / 特大，即时生效。
+- **云端 AI（可选，默认关闭）**：开启后才启用语音记预约、云端智能填充与「备注整理」。需要先部署 `proxy/worker.js` 并填入代理地址与访问口令；任何失败自动退回本地规则引擎。详见 `proxy/README.md`。
 
 ## 验证
 
 ```bash
-npm test            # 44/44 通过
+npm test            # 58/58 通过
 npx tsc --noEmit    # 零错误
 npx expo-doctor     # 20/20
 npx expo export --platform android   # 打包成功

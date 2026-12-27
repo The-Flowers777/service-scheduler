@@ -38,6 +38,7 @@ export default function RootLayout() {
         await runMigrations(db);
         await ensureSeedData(db);
         await useSettingsStore.getState().hydrate();
+        await useSettingsStore.getState().hydrateAi();
       }}>
         <RootNavigator />
       </SQLiteProvider>

@@ -4,14 +4,18 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import Slider from '@react-native-community/slider';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Card, Chip, Field, PrimaryButton, Row, Screen } from '../../src/components/ui.tsx';
+import { Card, Chip, Field, GhostButton, PrimaryButton, Row, Screen } from '../../src/components/ui.tsx';
 import { createAppointment } from '../../src/dao/appointments.ts';
 import { createCustomer, findCustomerByPhone } from '../../src/dao/customers.ts';
 import { listServiceTypes } from '../../src/dao/serviceTypes.ts';
 import type { AppointmentMode, ServiceType } from '../../src/db/types.ts';
-import { parseQuickText } from '../../src/domain/parser.ts';
+import { parseQuickText, type ParsedAppointment } from '../../src/domain/parser.ts';
+import { aiConfigReady, aiErrorText, noteRejectText } from '../../src/domain/ai.ts';
 import { DATE_CHIPS, TIME_CHIPS, PLAN_MIN, PLAN_MAX, PLAN_DEFAULT } from '../../src/domain/options.ts';
 import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
+import { useVoiceRecorder } from '../../src/hooks/useVoiceRecorder.ts';
+import { aiFill, aiNote, transcribeAudio } from '../../src/services/aiClient.ts';
+import { useSettingsStore } from '../../src/store/settings.ts';
 import { DAY_MS, startOfDay, timeAt } from '../../src/utils/date.ts';
 
 function fmtTime(hour: number, minute: number): string {
@@ -36,6 +40,18 @@ export default function NewAppointmentScreen() {
   const [matchedCustomerId, setMatchedCustomerId] = useState<string | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickText, setQuickText] = useState('');
+  const [busy, setBusy] = useState<'' | 'asr' | 'fill' | 'note'>('');
+  const [aiHint, setAiHint] = useState('');
+
+  const aiFillEnabled = useSettingsStore((st) => st.aiFillEnabled);
+  const aiVoiceEnabled = useSettingsStore((st) => st.aiVoiceEnabled);
+  const aiNoteEnabled = useSettingsStore((st) => st.aiNoteEnabled);
+  const aiEndpoint = useSettingsStore((st) => st.aiEndpoint);
+  const aiToken = useSettingsStore((st) => st.aiToken);
+  const aiReady = aiConfigReady({ aiFillEnabled, aiEndpoint });
+  const voiceReady = aiReady && aiVoiceEnabled;
+  const noteReady = aiReady && aiNoteEnabled;
+  const aiCallConfig = { endpoint: aiEndpoint.trim(), token: aiToken.trim() };
 
   const startAt = useMemo(() => timeAt(Date.now() + dateOffset * DAY_MS, hour, minute), [dateOffset, hour, minute]);
 
@@ -67,15 +83,20 @@ export default function NewAppointmentScreen() {
     });
   };
 
-  const onParse = () => {
-    if (!quickText.trim()) return;
-    const parsed = parseQuickText(quickText);
+  /** 把本地规则或云端抽槽的结果统一写入表单；低置信度字段用户可直接改。 */
+  const applyParsed = (parsed: ParsedAppointment) => {
     if (parsed.name) setName(parsed.name);
     if (parsed.phone) setPhone(parsed.phone);
     if (parsed.address) setAddress(parsed.address);
-    if (parsed.durationHintMin && types.length > 0) {
-      const match = types.find((t) => parsed.serviceHint && (t.name.includes(parsed.serviceHint) || parsed.serviceHint.includes(t.name)));
+    if (parsed.note && !note.trim()) setNote(parsed.note);
+    if (parsed.serviceHint && types.length > 0) {
+      const hint = parsed.serviceHint;
+      const match = types.find((t) => hint.includes(t.name) || t.name.includes(hint));
       if (match) setServiceTypeId(match.id);
+    }
+    if (parsed.planDays && parsed.planDays >= PLAN_MIN && parsed.planDays <= PLAN_MAX) {
+      setMode('multi');
+      setPlanCount(parsed.planDays);
     }
     if (parsed.startAt) {
       const d = new Date(parsed.startAt);
@@ -84,6 +105,80 @@ export default function NewAppointmentScreen() {
       setMinute(d.getMinutes());
     }
   };
+
+  /** 智能填充：云端开启时先走 LLM 抽槽，失败或未配置自动回退本地规则，主流程永不被阻断。 */
+  const runFill = async (raw: string) => {
+    const text = raw.trim();
+    if (!text) return;
+    if (!aiReady) {
+      applyParsed(parseQuickText(text));
+      setAiHint('');
+      return;
+    }
+    setBusy('fill');
+    setAiHint('云端解析中…');
+    try {
+      const { parsed, fields } = await aiFill(aiCallConfig, text);
+      if (fields > 0) {
+        applyParsed(parsed);
+        setAiHint(`云端已填充 ${fields} 项，请核对日期、时间与地址`);
+      } else {
+        applyParsed(parseQuickText(text));
+        setAiHint('云端未提取到字段，已改用本地规则填充');
+      }
+    } catch (error) {
+      applyParsed(parseQuickText(text));
+      setAiHint(aiErrorText(error));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const handleAudio = async (audioBase64: string) => {
+    if (!voiceReady) return;
+    setBusy('asr');
+    setAiHint('正在转写语音…');
+    try {
+      const text = await transcribeAudio(aiCallConfig, audioBase64);
+      setQuickText(text);
+      setBusy('');
+      await runFill(text);
+    } catch (error) {
+      setAiHint(aiErrorText(error));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  /** 备注整理：仅规范记录事实；命中诊疗性表述会被拒绝，不生成医学建议。 */
+  const handleNote = async () => {
+    if (!noteReady || busy) return;
+    const source = quickText.trim() || note.trim();
+    if (!source) {
+      setAiHint('先输入或说一段口述，再点「整理备注」');
+      return;
+    }
+    setBusy('note');
+    setAiHint('正在整理备注…');
+    try {
+      const result = await aiNote(aiCallConfig, source);
+      if (result.ok && result.note) {
+        setNote(result.note);
+        setAiHint('已整理到备注，可继续修改');
+      } else {
+        setAiHint(noteRejectText(result.reason));
+      }
+    } catch (error) {
+      const unauthorized = error instanceof Error && error.message === 'AI_UNAUTHORIZED';
+      setAiHint(unauthorized ? '云端访问口令无效，请在设置中检查' : '备注整理暂时不可用，请稍后再试');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const voice = useVoiceRecorder((audioBase64) => { void handleAudio(audioBase64); });
+
+  const onParse = () => { void runFill(quickText); };
 
   const onSave = async () => {
     if (!name.trim()) { Alert.alert('请填写客户姓名'); return; }
@@ -168,12 +263,40 @@ export default function NewAppointmentScreen() {
       <PrimaryButton title="保存预约" onPress={() => { void onSave(); }} />
 
       <TouchableOpacity onPress={() => setQuickOpen((v) => !v)} style={s.quickToggle}>
-        <Text style={s.quickToggleText}>通话时可用 · 一句话智能填充　{quickOpen ? '收起' : '展开 ›'}</Text>
+        <Text style={s.quickToggleText}>通话时可用 · 语音 / 智能填充{aiReady ? ' · 云端' : ''}　{quickOpen ? '收起' : '展开 ›'}</Text>
       </TouchableOpacity>
       {quickOpen ? (
         <Card style={s.quickCard}>
-          <Field compact label="例如：张姐 明天上午九点 望京SOHO 输液两小时" value={quickText} onChangeText={setQuickText} multiline />
-          <PrimaryButton title="智能填充" onPress={onParse} disabled={!quickText.trim()} />
+          {voiceReady ? (
+            <Row style={s.voiceRow}>
+              <Chip
+                label={voice.status === 'recording' ? `■ 停止并转写 ${voice.seconds}s` : (busy === 'asr' ? '转写中…' : '语音输入 ≤60秒')}
+                selected={voice.status === 'recording'}
+                onPress={() => {
+                  if (busy === 'asr') return;
+                  if (voice.status === 'denied') { setAiHint('未获得麦克风权限，请在系统设置中允许录音'); return; }
+                  if (voice.status === 'recording') { void voice.stopRecording(); return; }
+                  setAiHint('点一下说话，如：张姐 明天上午九点 望京SOHO 输液两小时');
+                  void voice.startRecording();
+                }}
+              />
+              <Text style={s.voiceTip}>{voice.status === 'recording' ? '正在聆听，说完点停止' : '说完自动转文字并填入下方'}</Text>
+            </Row>
+          ) : null}
+          <Field compact label="一句话内容（可手输或语音转写）" value={quickText} onChangeText={setQuickText} multiline placeholder="例如：张姐 明天上午九点 望京SOHO 输液两小时" />
+          <Row style={s.actionRow}>
+            <View style={s.fillBtn}>
+              <PrimaryButton title={busy === 'fill' ? '解析中…' : (aiReady ? '智能填充 · 云端' : '智能填充')} onPress={onParse} disabled={!quickText.trim() || busy !== ''} />
+            </View>
+            {noteReady ? (
+              <View style={s.noteBtn}>
+                <GhostButton title={busy === 'note' ? '整理中…' : '整理备注'} onPress={() => { void handleNote(); }} />
+              </View>
+            ) : null}
+          </Row>
+          {aiHint ? <Text style={s.aiHint}>{aiHint}</Text> : null}
+          {noteReady ? <Text style={s.aiDisclaimer}>备注整理只归纳服务事实，不提供诊断、治疗方案或用药建议。</Text> : null}
+          {!aiReady ? <Text style={s.aiDisclaimer}>当前为本机规则解析；在「设置 → 云端 AI」可启用语音转文字与更稳的字段提取。</Text> : null}
         </Card>
       ) : null}
 
@@ -199,6 +322,13 @@ function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => n
     quickToggle: { alignSelf: 'center', paddingVertical: 8 },
     quickToggleText: { color: c.muted, fontSize: fs(12) },
     quickCard: { padding: spacing.md, marginBottom: 0 },
+    voiceRow: { marginBottom: spacing.xs, gap: spacing.sm },
+    voiceTip: { color: c.muted, fontSize: fs(11), flexShrink: 1 },
+    actionRow: { alignItems: 'center' },
+    fillBtn: { flex: 1 },
+    noteBtn: { marginTop: spacing.sm },
+    aiHint: { color: c.primary, fontSize: fs(12), marginTop: spacing.xs },
+    aiDisclaimer: { color: c.muted, fontSize: fs(11), marginTop: spacing.xs, lineHeight: 15 },
     cancel: { alignItems: 'center', paddingVertical: 6 },
     cancelText: { color: c.muted, fontSize: fs(13) },
   });

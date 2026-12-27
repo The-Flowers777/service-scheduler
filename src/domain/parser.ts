@@ -8,6 +8,10 @@ export interface ParsedAppointment {
   startAt?: number;
   serviceHint?: string;
   durationHintMin?: number;
+  /** 多天多次的连续天数（2–14），来自云端抽槽或后续扩展；本地规则暂不产出。 */
+  planDays?: number;
+  /** 事务性备注（仅物品、门禁等，不含诊疗内容）。 */
+  note?: string;
 }
 
 const PHONE_RE = /(?:\+?86[-\s]?)?1[3-9]\d(?:[-\s]?\d){8}/;
