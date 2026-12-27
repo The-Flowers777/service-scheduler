@@ -79,6 +79,14 @@ export function addMonths(ts: number, months: number): number {
   return new Date(d.getFullYear(), d.getMonth() + months, 1, 12).getTime();
 }
 
+/** 生成从 anchor 所在周周一开始的连续 N 周日期（每周 7 天，周一开头），用于 2–3 行紧凑周历。 */
+export function buildWeekStrip(anchorTs: number, weeks = 2): number[] {
+  const d = new Date(anchorTs);
+  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime();
+  const count = Math.max(1, Math.floor(weeks)) * 7;
+  return Array.from({ length: count }, (_, i) => addDays(monday, i));
+}
+
 export interface MonthCell {
   ts: number;
   day: number;

@@ -11,23 +11,21 @@ import { useSettingsStore } from '../src/store/settings.ts';
 function RootNavigator() {
   const { c, isDark } = useAppTheme();
   const screenOptions = {
-    headerStyle: { backgroundColor: c.surface },
-    headerTintColor: c.text,
+    headerShown: false, // 全 App 取消顶部标题行，仅保留 Tab 栏区分模块
     contentStyle: { backgroundColor: c.bg },
-    headerBackTitle: '返回',
   };
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack screenOptions={screenOptions}>
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="appointment/new" options={{ title: '记预约' }} />
-        <Stack.Screen name="appointment/[id]" options={{ title: '预约详情' }} />
-        <Stack.Screen name="customer/new" options={{ title: '新建客户' }} />
-        <Stack.Screen name="customer/[id]" options={{ title: '客户详情' }} />
-        <Stack.Screen name="visit/[id]" options={{ title: '服务记录' }} />
-        <Stack.Screen name="backup/index" options={{ title: '导入导出' }} />
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="appointment/new" />
+        <Stack.Screen name="appointment/[id]" />
+        <Stack.Screen name="customer/new" />
+        <Stack.Screen name="customer/[id]" />
+        <Stack.Screen name="visit/[id]" />
+        <Stack.Screen name="backup/index" />
       </Stack>
     </>
   );

@@ -21,6 +21,9 @@ export interface Palette {
   success: string;
   warning: string;
   danger: string;
+  doneBg: string; // 已完成记录的柔和底色（与未完成区分）
+  doneBorder: string;
+  doneText: string;
 }
 
 /** 浅色主题：明亮、通透，适合白天户外强光下查看 */
@@ -37,6 +40,9 @@ export const lightPalette: Palette = {
   success: '#17996B',
   warning: '#C9821A',
   danger: '#D64545',
+  doneBg: '#E9F5EF',
+  doneBorder: '#BFE0D0',
+  doneText: '#5B7D6E',
 };
 
 /** 深色主题：低亮度、低反光，适合夜间/车内上门途中使用 */
@@ -53,6 +59,9 @@ export const darkPalette: Palette = {
   success: '#3FCB8A',
   warning: '#F0B44A',
   danger: '#F06A6A',
+  doneBg: '#142B24',
+  doneBorder: '#2A5747',
+  doneText: '#8FC4AD',
 };
 
 /** 字号档位：倍率作用于全部界面文字，Keep 一致性 */

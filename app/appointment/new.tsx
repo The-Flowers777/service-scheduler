@@ -112,15 +112,20 @@ export default function NewAppointmentScreen() {
   };
 
   return (
-    <Screen>
-      <Card>
-        <Field label="姓名" value={name} onChangeText={setName} placeholder="客户姓名" />
-        <Field label="电话" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="手机号，可自动匹配老客户" />
+    <Screen back>
+      <Card style={s.card}>
+        {/* 核心字段一屏内完成：姓名与电话并排，减少纵向占用 */}
+        <View style={s.twoCol}>
+          <Field compact style={s.half} label="姓名" value={name} onChangeText={setName} placeholder="客户姓名" />
+          <Field compact style={s.half} label="电话" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="自动匹配老客户" />
+        </View>
         {matchedCustomerId ? <Text style={s.hint}>已匹配老客户，地址与档案已带入</Text> : null}
+
         <Text style={s.label}>日期</Text>
         <Row>
           {DATE_CHIPS.map((label, idx) => <Chip key={label} label={label} selected={dateOffset === idx} onPress={() => setDateOffset(idx)} />)}
         </Row>
+
         <Text style={s.label}>时间</Text>
         <Row>
           {TIME_CHIPS.map((t) => <Chip key={t.label} label={t.label} selected={hour === t.hour && minute === t.minute} onPress={() => { setHour(t.hour); setMinute(t.minute); }} />)}
@@ -128,18 +133,17 @@ export default function NewAppointmentScreen() {
         <TouchableOpacity onPress={openTimePicker} style={s.timePicker}>
           <Text style={s.timePickerText}>自定义时间　{fmtTime(hour, minute)}　›</Text>
         </TouchableOpacity>
-        <Field label="地点" value={address} onChangeText={setAddress} placeholder="如：望京SOHO 3号楼 502" />
-        <Field label="备注" value={note} onChangeText={setNote} placeholder="选填" />
-      </Card>
 
-      <Card>
-        <Text style={s.label}>服务内容</Text>
+        <Field compact label="地点" value={address} onChangeText={setAddress} placeholder="如：望京SOHO 3号楼 502" />
+        <Field compact label="备注" value={note} onChangeText={setNote} placeholder="选填" />
+
+        <View style={s.divider} />
         <Row>
           {types.map((t) => (
             <Chip key={t.id} label={t.name} selected={serviceTypeId === t.id} onPress={() => setServiceTypeId(t.id)} />
           ))}
         </Row>
-        <Row>
+        <Row style={s.rowGap}>
           <Chip label="单次" selected={mode === 'single'} onPress={() => setMode('single')} />
           <Chip label="多天多次" selected={mode === 'multi'} onPress={() => setMode('multi')} />
         </Row>
@@ -167,8 +171,8 @@ export default function NewAppointmentScreen() {
         <Text style={s.quickToggleText}>通话时可用 · 一句话智能填充　{quickOpen ? '收起' : '展开 ›'}</Text>
       </TouchableOpacity>
       {quickOpen ? (
-        <Card>
-          <Field label="例如：张姐 明天上午九点 望京SOHO 输液两小时" value={quickText} onChangeText={setQuickText} multiline />
+        <Card style={s.quickCard}>
+          <Field compact label="例如：张姐 明天上午九点 望京SOHO 输液两小时" value={quickText} onChangeText={setQuickText} multiline />
           <PrimaryButton title="智能填充" onPress={onParse} disabled={!quickText.trim()} />
         </Card>
       ) : null}
@@ -180,16 +184,22 @@ export default function NewAppointmentScreen() {
 
 function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => number, spacing: { xs: number; sm: number; md: number; lg: number; xl: number }) {
   return StyleSheet.create({
-    label: { color: c.muted, fontSize: fs(13), marginTop: spacing.md, marginBottom: spacing.sm },
-    hint: { color: c.success, fontSize: fs(13), marginBottom: spacing.sm },
-    timePicker: { alignSelf: 'flex-start', paddingVertical: 6 },
-    timePickerText: { color: c.primary, fontSize: fs(14) },
+    card: { padding: spacing.md, marginBottom: spacing.sm },
+    twoCol: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
+    half: { flex: 1 },
+    label: { color: c.muted, fontSize: fs(12), marginTop: spacing.sm, marginBottom: 4 },
+    hint: { color: c.success, fontSize: fs(12), marginBottom: spacing.xs },
+    timePicker: { alignSelf: 'flex-start', paddingVertical: 2, marginBottom: spacing.xs },
+    timePickerText: { color: c.primary, fontSize: fs(13) },
+    divider: { height: 1, backgroundColor: c.border, marginVertical: spacing.sm },
+    rowGap: { marginTop: spacing.sm },
     sliderBox: { marginTop: spacing.sm },
-    sliderLabel: { color: c.text, fontSize: fs(14), marginBottom: spacing.sm },
-    slider: { width: '100%', height: 40 },
-    quickToggle: { alignSelf: 'center', paddingVertical: 14 },
-    quickToggleText: { color: c.muted, fontSize: fs(13) },
-    cancel: { alignItems: 'center', paddingVertical: 10 },
-    cancelText: { color: c.muted, fontSize: fs(14) },
+    sliderLabel: { color: c.text, fontSize: fs(13), marginBottom: 2 },
+    slider: { width: '100%', height: 32 },
+    quickToggle: { alignSelf: 'center', paddingVertical: 8 },
+    quickToggleText: { color: c.muted, fontSize: fs(12) },
+    quickCard: { padding: spacing.md, marginBottom: 0 },
+    cancel: { alignItems: 'center', paddingVertical: 6 },
+    cancelText: { color: c.muted, fontSize: fs(13) },
   });
 }

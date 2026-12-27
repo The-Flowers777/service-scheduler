@@ -32,13 +32,13 @@ export default function AppointmentDetailScreen() {
 
   useFocusEffect(useCallback(() => { reload(); return () => undefined; }, [reload]));
 
-  if (!detail) return <Screen title="预约详情"><Loading /></Screen>;
+  if (!detail) return <Screen back><Loading /></Screen>;
 
   const due = dueAmountCents(detail);
   const payTone = detail.pay_status === 'paid' ? 'success' : detail.pay_status === 'due' ? 'warning' : 'neutral';
 
   return (
-    <Screen title="预约详情">
+    <Screen back>
       <Card>
         <Row>
           <Text style={s.title}>{detail.customer_name} · {detail.service_type_name}</Text>

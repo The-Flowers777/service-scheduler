@@ -63,7 +63,7 @@ export default function BackupScreen() {
   };
 
   return (
-    <Screen title="导入导出">
+    <Screen back>
       <SectionTitle>导出备份</SectionTitle>
       <Card>
         <Text style={s.hint}>App 数据只存本机。请定期导出并妥善保存文件，卸载或清除数据会导致丢失。</Text>

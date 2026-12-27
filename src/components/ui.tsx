@@ -1,4 +1,5 @@
-import React, { type ReactNode } from 'react';
+import React, { useState, type ReactNode } from 'react';
+import { router } from 'expo-router';
 import {
   ActivityIndicator,
   ScrollView,
@@ -8,27 +9,61 @@ import {
   TouchableOpacity,
   View,
   type KeyboardTypeOptions,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppTheme } from '../hooks/useAppTheme.ts';
 
-/** 页面容器：标题可选（Tab 页无标题、详情页保留返回栏）；fab 为右下悬浮按钮。 */
-export function Screen({ title, children, action, fab }: { title?: string; children: ReactNode; action?: ReactNode; fab?: ReactNode }) {
+/** 页面容器：全 App 无顶部标题行；详情页通过 back 显示极简返回入口；fab 为右下悬浮按钮。 */
+export function Screen({ children, back = false, fab, contentStyle }: {
+  children: ReactNode;
+  back?: boolean;
+  fab?: ReactNode;
+  contentStyle?: StyleProp<ViewStyle>;
+}) {
   const { c, fs, spacing } = useAppTheme();
   const s = makeStyles(c, fs, spacing);
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: c.bg }]} edges={['top']}>
-      {title ? (
-        <View style={s.header}>
-          <Text style={s.h1}>{title}</Text>
-          {action}
-        </View>
+      {back ? (
+        <TouchableOpacity style={s.backRow} onPress={() => router.back()} accessibilityRole="button">
+          <Text style={s.backText}>‹ 返回</Text>
+        </TouchableOpacity>
       ) : null}
-      <ScrollView contentContainerStyle={[s.content, !title && s.contentNoHeader]} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[s.content, contentStyle]} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
       {fab ? <View style={s.fab}>{fab}</View> : null}
     </SafeAreaView>
+  );
+}
+
+/** 默认收起的卡片：标题行显示摘要，点击展开详细内容。 */
+export function CollapsibleCard({ title, subtitle, children }: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const { c, fs, spacing, radius } = useAppTheme();
+  const s = makeStyles(c, fs, spacing, radius);
+  return (
+    <View style={s.card}>
+      <TouchableOpacity
+        style={s.collapsibleHeader}
+        onPress={() => setOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={s.collapsibleTitle}>{title}</Text>
+          {subtitle ? <Text style={s.collapsibleSubtitle} numberOfLines={1}>{subtitle}</Text> : null}
+        </View>
+        <Text style={s.collapsibleArrow}>{open ? '⌄' : '›'}</Text>
+      </TouchableOpacity>
+      {open ? <View style={s.collapsibleBody}>{children}</View> : null}
+    </View>
   );
 }
 
@@ -44,8 +79,8 @@ export function SectionTitle({ children }: { children: ReactNode }) {
   return <Text style={s.section}>{children}</Text>;
 }
 
-export function Row({ children }: { children: ReactNode }) {
-  return <View style={styles.row}>{children}</View>;
+export function Row({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.row, style]}>{children}</View>;
 }
 
 export function Chip({
@@ -61,7 +96,7 @@ export function Chip({
   return (
     <TouchableOpacity
       style={{
-        paddingVertical: 8, paddingHorizontal: 14, borderRadius: radius.lg,
+        paddingVertical: 6, paddingHorizontal: 12, borderRadius: radius.lg,
         backgroundColor: selected ? c.primary : c.surfaceAlt,
         borderWidth: 1, borderColor: selected ? c.primary : c.border,
       }}
@@ -78,7 +113,7 @@ export function PrimaryButton({ title, onPress, disabled = false }: { title: str
   const { c, fs, radius, spacing } = useAppTheme();
   return (
     <TouchableOpacity
-      style={{ backgroundColor: c.primary, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center', marginTop: spacing.md, opacity: disabled ? 0.5 : 1 }}
+      style={{ backgroundColor: c.primary, borderRadius: radius.md, paddingVertical: 11, alignItems: 'center', marginTop: spacing.sm, opacity: disabled ? 0.5 : 1 }}
       onPress={onPress}
       disabled={disabled}
     >
@@ -107,6 +142,8 @@ export function Field({
   placeholder,
   keyboardType,
   multiline = false,
+  compact = false,
+  style,
 }: {
   label: string;
   value: string;
@@ -114,16 +151,20 @@ export function Field({
   placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
   multiline?: boolean;
+  compact?: boolean;
+  style?: StyleProp<ViewStyle>;
 }) {
   const { c, fs, radius, spacing } = useAppTheme();
   return (
-    <View style={{ marginBottom: spacing.md }}>
-      <Text style={{ fontSize: fs(13), color: c.muted, marginBottom: 6 }}>{label}</Text>
+    <View style={[{ marginBottom: compact ? spacing.sm : spacing.md }, style]}>
+      <Text style={{ fontSize: fs(compact ? 12 : 13), color: c.muted, marginBottom: compact ? 2 : 6 }}>{label}</Text>
       <TextInput
         style={{
           backgroundColor: c.surfaceAlt, borderRadius: radius.sm, borderWidth: 1, borderColor: c.border,
-          paddingHorizontal: 12, paddingVertical: 12, color: c.text, fontSize: fs(15),
-          minHeight: multiline ? 80 : undefined, textAlignVertical: multiline ? 'top' : undefined,
+          paddingHorizontal: compact ? 10 : 12, paddingVertical: compact ? 4 : 8,
+          color: c.text, fontSize: fs(compact ? 14 : 15),
+          minHeight: multiline ? (compact ? 64 : 80) : (compact ? 38 : 44),
+          textAlignVertical: 'center',
         }}
         value={value}
         onChangeText={onChangeText}
@@ -177,12 +218,16 @@ function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => n
   const r = radius ?? { sm: 8, md: 12, lg: 16 };
   return StyleSheet.create({
     safe: { flex: 1 },
-    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingTop: spacing.md, paddingBottom: spacing.lg },
-    h1: { fontSize: fs(22), fontWeight: '600', color: c.text },
-    content: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
-    contentNoHeader: { paddingTop: spacing.md },
+    backRow: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, alignSelf: 'flex-start' },
+    backText: { color: c.primary, fontSize: fs(14), fontWeight: '600' },
+    content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
     fab: { position: 'absolute', right: spacing.lg, bottom: spacing.xl },
     card: { backgroundColor: c.surface, borderRadius: r.md, padding: spacing.lg, marginBottom: spacing.md, borderWidth: 1, borderColor: c.border },
-    section: { fontSize: fs(14), fontWeight: '600', color: c.muted, marginTop: spacing.lg, marginBottom: spacing.sm },
+    collapsibleHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    collapsibleTitle: { color: c.text, fontSize: fs(16), fontWeight: '600' },
+    collapsibleSubtitle: { color: c.muted, fontSize: fs(12), marginTop: 2 },
+    collapsibleArrow: { color: c.primary, fontSize: fs(22), marginLeft: spacing.sm },
+    collapsibleBody: { marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: c.border },
+    section: { fontSize: fs(14), fontWeight: '600', color: c.muted, marginTop: spacing.md, marginBottom: spacing.sm },
   });
 }

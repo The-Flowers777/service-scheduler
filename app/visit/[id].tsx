@@ -32,10 +32,10 @@ export default function VisitScreen() {
 
   React.useEffect(() => { reload(); }, [reload]);
 
-  if (!visit) return <Screen title="服务记录"><Loading /></Screen>;
+  if (!visit) return <Screen back><Loading /></Screen>;
 
   return (
-    <Screen title="服务记录">
+    <Screen back>
       <Card>
         <Row>
           <Text style={s.title}>第 {visit.visit_seq} 次上门</Text>

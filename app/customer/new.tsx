@@ -26,7 +26,7 @@ export default function NewCustomerScreen() {
   };
 
   return (
-    <Screen title="新建客户">
+    <Screen back>
       <SectionTitle>基本信息</SectionTitle>
       <Field label="姓名" value={name} onChangeText={setName} />
       <Field label="电话" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />

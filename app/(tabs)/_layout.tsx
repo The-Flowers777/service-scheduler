@@ -18,8 +18,7 @@ export default function TabLayout() {
         tabBarActiveTintColor: c.primary,
         tabBarInactiveTintColor: c.muted,
         tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.border },
-        headerStyle: { backgroundColor: c.surface },
-        headerTintColor: c.text,
+        headerShown: false,
         tabBarLabelStyle: { fontSize: fs(11) },
         tabBarIcon: ({ color, size }) => (
           <Text style={{ color, fontSize: size - 2, fontWeight: '600' }}>{icons[route.name] ?? '·'}</Text>

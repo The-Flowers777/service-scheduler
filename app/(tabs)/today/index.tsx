@@ -3,43 +3,50 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Badge, Card, EmptyState, Loading, Screen, SectionTitle } from '../../../src/components/ui.tsx';
-import { MonthCalendar } from '../../../src/components/MonthCalendar.tsx';
+import { WeekCalendar } from '../../../src/components/WeekCalendar.tsx';
 import { listActiveDateKeys, listAppointmentsOnDate, type AppointmentListItem } from '../../../src/dao/appointments.ts';
 import { payStatusLabel } from '../../../src/domain/billing.ts';
+import { isAppointmentCompleted, sortDayAppointments } from '../../../src/domain/listOrder.ts';
 import { useAppTheme } from '../../../src/hooks/useAppTheme.ts';
-import { endOfDay, formatDate, formatTime, startOfDay, startOfMonth, endOfMonth } from '../../../src/utils/date.ts';
+import { addDays, buildWeekStrip, endOfDay, formatDate, formatTime, startOfDay } from '../../../src/utils/date.ts';
 
 export default function TodayScreen() {
   const db = useSQLiteContext();
   const { c, fs, spacing } = useAppTheme();
   const s = useMemo(() => makeStyles(c, fs, spacing), [c, fs, spacing]);
   const [selectedDate, setSelectedDate] = useState(() => Date.now());
-  const [month, setMonth] = useState(() => Date.now());
+  const [weekOffset, setWeekOffset] = useState(0);
   const [markedDays, setMarkedDays] = useState<Set<string>>(new Set());
   const [rows, setRows] = useState<AppointmentListItem[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // 本周 + 下周，共 2 行 14 天；左右箭头按周翻页
+  const weekDays = useMemo(
+    () => buildWeekStrip(addDays(startOfDay(Date.now()), weekOffset * 7), 2),
+    [weekOffset],
+  );
+  const rangeFrom = weekDays[0];
+  const rangeTo = endOfDay(weekDays[weekDays.length - 1]);
+  const weekLabel = weekOffset === 0
+    ? '本周 · 下周'
+    : `${new Date(rangeFrom).getMonth() + 1}/${new Date(rangeFrom).getDate()} – ${new Date(rangeTo).getMonth() + 1}/${new Date(rangeTo).getDate()}`;
 
   useFocusEffect(useCallback(() => {
     let active = true;
     setLoading(true);
     void Promise.all([
       listAppointmentsOnDate(db, startOfDay(selectedDate), endOfDay(selectedDate), 'time'),
-      listActiveDateKeys(db, startOfMonth(month), endOfMonth(month)),
+      listActiveDateKeys(db, rangeFrom, rangeTo),
     ]).then(([data, keys]) => {
       if (!active) return;
-      setRows(data);
+      setRows(sortDayAppointments(data));
       setMarkedDays(new Set(keys));
       setLoading(false);
     });
     return () => { active = false; };
-  }, [db, selectedDate, month]));
+  }, [db, selectedDate, rangeFrom, rangeTo]));
 
-  const handleSelectDate = (ts: number) => {
-    setSelectedDate(ts);
-    const d = new Date(ts);
-    const m = new Date(month);
-    if (d.getFullYear() !== m.getFullYear() || d.getMonth() !== m.getMonth()) setMonth(ts);
-  };
+  const handleSelectDate = (ts: number) => setSelectedDate(ts);
 
   return (
     <Screen
@@ -49,20 +56,32 @@ export default function TodayScreen() {
         </TouchableOpacity>
       }
     >
-      <MonthCalendar month={month} selectedDate={selectedDate} markedDays={markedDays} onMonthChange={setMonth} onSelectDate={handleSelectDate} />
+      <WeekCalendar
+        days={weekDays}
+        label={weekLabel}
+        selectedDate={selectedDate}
+        markedDays={markedDays}
+        onPrev={() => setWeekOffset((v) => v - 1)}
+        onNext={() => setWeekOffset((v) => v + 1)}
+        onSelectDate={handleSelectDate}
+      />
 
       <SectionTitle>{formatDate(selectedDate)} 的预约{rows.length > 0 ? `（${rows.length}）` : ''}</SectionTitle>
       {loading ? <Loading /> : rows.length === 0 ? <EmptyState text="当天暂无预约，点右下角「＋」添加" /> : (
         rows.map((item) => {
-          const payTone = item.pay_status === 'paid' ? 'success' : item.pay_status === 'due' ? 'warning' : 'neutral';
+          const done = isAppointmentCompleted(item);
+          const payTone = done ? 'success' : item.pay_status === 'due' ? 'warning' : 'neutral';
+          const badgeLabel = done ? (item.pay_status === 'paid' ? '已收 · 完成' : '已完成') : payStatusLabel(item.pay_status);
           return (
             <TouchableOpacity key={item.id} onPress={() => router.push(`/appointment/${item.id}`)}>
-              <Card>
+              <Card style={done ? s.doneCard : undefined}>
                 <View style={s.timeRow}>
-                  <Text style={s.time}>{formatTime(item.start_at)}</Text>
-                  <Badge label={payStatusLabel(item.pay_status)} tone={payTone} />
+                  <Text style={done ? s.doneTime : s.time}>
+                    {done ? '✓ ' : ''}{formatTime(item.start_at)}
+                  </Text>
+                  <Badge label={badgeLabel} tone={payTone} />
                 </View>
-                <Text style={s.name}>{item.customer_name} · {item.service_type_name}</Text>
+                <Text style={done ? s.doneName : s.name}>{item.customer_name} · {item.service_type_name}</Text>
                 <Text style={s.meta}>
                   {item.mode === 'multi' ? `共 ${item.plan_count} 次，已完成 ${item.used_count} 次` : '单次服务'}
                   {item.customer_address ? `　|　${item.customer_address}` : ''}
@@ -84,5 +103,9 @@ function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => n
     time: { color: c.primary, fontSize: fs(15), fontWeight: '600' },
     name: { color: c.text, fontSize: fs(16), fontWeight: '600', marginTop: spacing.sm },
     meta: { color: c.muted, fontSize: fs(13), marginTop: spacing.xs },
+    // 已完成记录：柔和绿底 + 低对比文字，视觉上退到次要层
+    doneCard: { backgroundColor: c.doneBg, borderColor: c.doneBorder },
+    doneTime: { color: c.doneText, fontSize: fs(15), fontWeight: '600' },
+    doneName: { color: c.doneText, fontSize: fs(16), fontWeight: '600', marginTop: spacing.sm },
   });
 }

@@ -71,18 +71,18 @@ jobs:
       # app/build.gradle 的 release 已配置 signingConfigs.debug，产物可直接安装
       - name: Assemble signed release APK
         working-directory: android
-        run: ./gradlew :app:assembleRelease --no-daemon --info --stacktrace
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Collect APK
         run: |
           mkdir -p artifacts
-          cp android/app/build/outputs/apk/release/*.apk artifacts/service-scheduler-1.1.0.apk
-          ls -lh artifacts/service-scheduler-1.1.0.apk
+          cp android/app/build/outputs/apk/release/*.apk artifacts/service-scheduler-1.2.0.apk
+          ls -lh artifacts/service-scheduler-1.2.0.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: service-scheduler-android-apk
-          path: artifacts/service-scheduler-1.1.0.apk
+          path: artifacts/service-scheduler-1.2.0.apk
           retention-days: 30
           if-no-files-found: error

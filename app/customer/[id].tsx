@@ -29,10 +29,10 @@ export default function CustomerDetailScreen() {
 
   useFocusEffect(useCallback(() => { reload(); return () => undefined; }, [reload]));
 
-  if (!customer) return <Screen title="客户详情"><Loading /></Screen>;
+  if (!customer) return <Screen back><Loading /></Screen>;
 
   return (
-    <Screen title="客户详情">
+    <Screen back>
       <Card>
         <Text style={s.name}>{customer.name}</Text>
         <Text style={s.meta}>电话：{customer.phone || '未填'}</Text>
