@@ -18,7 +18,6 @@ export interface AppointmentQuery {
   customerId?: string;
   status?: string;
   payStatus?: string;
-  sort?: 'time' | 'route';
   limit?: number;
 }
 
@@ -43,7 +42,7 @@ export async function listAppointments(db: SQLiteDatabase, query: AppointmentQue
   if (query.customerId) { where.push('a.customer_id = ?'); params.push(query.customerId); }
   if (query.status) { where.push('a.status = ?'); params.push(query.status); }
   if (query.payStatus) { where.push('a.pay_status = ?'); params.push(query.payStatus); }
-  const orderBy = query.sort === 'route' ? 'c.route_seq ASC, a.start_at ASC' : 'a.start_at ASC';
+  const orderBy = 'a.start_at ASC';
   const limit = query.limit != null ? ` LIMIT ${Math.max(1, Math.floor(query.limit))}` : '';
   return db.getAllAsync<AppointmentListItem>(
     `${LIST_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${orderBy}${limit}`,
@@ -80,9 +79,8 @@ export async function listAppointmentsOnDate(
   db: SQLiteDatabase,
   dayStart: number,
   dayEnd: number,
-  sort: 'time' | 'route' = 'time',
 ): Promise<AppointmentListItem[]> {
-  const orderBy = sort === 'route' ? 'c.route_seq ASC, a.start_at ASC' : 'a.start_at ASC';
+  const orderBy = 'a.start_at ASC';
   return db.getAllAsync<AppointmentListItem>(
     `${LIST_SELECT}
      WHERE (a.start_at BETWEEN ? AND ?)

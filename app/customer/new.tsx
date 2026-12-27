@@ -10,7 +10,6 @@ export default function NewCustomerScreen() {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
-  const [routeSeq, setRouteSeq] = useState('0');
   const [note, setNote] = useState('');
 
   const save = async () => {
@@ -19,7 +18,6 @@ export default function NewCustomerScreen() {
       name: name.trim(),
       phone: phone.trim() || null,
       address: address.trim() || null,
-      route_seq: Number(routeSeq) || 0,
       note: note.trim() || null,
     });
     router.back();
@@ -31,7 +29,6 @@ export default function NewCustomerScreen() {
       <Field label="姓名" value={name} onChangeText={setName} />
       <Field label="电话" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
       <Field label="地址（纯文字）" value={address} onChangeText={setAddress} />
-      <Field label="路线序号（数字越小越靠前）" value={routeSeq} onChangeText={setRouteSeq} keyboardType="numeric" />
       <Field label="备注" value={note} onChangeText={setNote} multiline />
       <PrimaryButton title="保存客户" onPress={() => { void save(); }} />
     </Screen>

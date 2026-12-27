@@ -32,7 +32,7 @@ export default function TodayScreen() {
     let active = true;
     setLoading(true);
     void Promise.all([
-      listAppointmentsOnDate(db, startOfDay(selectedDate), endOfDay(selectedDate), 'time'),
+      listAppointmentsOnDate(db, startOfDay(selectedDate), endOfDay(selectedDate)),
       listActiveDateKeys(db, startOfMonth(monthTs), endOfMonth(monthTs)),
       listVisitsInRange(db, startOfDay(selectedDate), endOfDay(selectedDate)),
     ]).then(([data, keys, visits]) => {

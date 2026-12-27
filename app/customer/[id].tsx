@@ -3,7 +3,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Alert, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { Badge, Card, EmptyState, GhostButton, Loading, Row, Screen, SectionTitle } from '../../src/components/ui.tsx';
-import { deleteCustomer, getCustomer, updateCustomer } from '../../src/dao/customers.ts';
+import { deleteCustomer, getCustomer } from '../../src/dao/customers.ts';
 import { listAppointments } from '../../src/dao/appointments.ts';
 import type { AppointmentListItem } from '../../src/dao/appointments.ts';
 import type { Customer } from '../../src/db/types.ts';
@@ -21,7 +21,7 @@ export default function CustomerDetailScreen() {
   const [history, setHistory] = useState<AppointmentListItem[]>([]);
 
   const reload = useCallback(() => {
-    void Promise.all([getCustomer(db, id), listAppointments(db, { customerId: id, sort: 'time' })]).then(([cust, a]) => {
+    void Promise.all([getCustomer(db, id), listAppointments(db, { customerId: id })]).then(([cust, a]) => {
       setCustomer(cust);
       setHistory(a);
     });
@@ -37,11 +37,7 @@ export default function CustomerDetailScreen() {
         <Text style={s.name}>{customer.name}</Text>
         <Text style={s.meta}>电话：{customer.phone || '未填'}</Text>
         <Text style={s.meta}>地址：{customer.address || '未填'}</Text>
-        <Text style={s.meta}>路线序号：{customer.route_seq}</Text>
         {customer.note ? <Text style={s.meta}>备注：{customer.note}</Text> : null}
-        <Row>
-          <GhostButton title="路线序号 +1" onPress={() => { void updateCustomer(db, id, { route_seq: customer.route_seq + 1 }).then(reload); }} />
-        </Row>
       </Card>
 
       <SectionTitle>历史预约</SectionTitle>

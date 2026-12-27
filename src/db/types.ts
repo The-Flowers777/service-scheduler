@@ -8,7 +8,6 @@ export interface Customer {
   name: string;
   phone: string | null;
   address: string | null;
-  route_seq: number;
   note: string | null;
   created_at: number;
   updated_at: number;

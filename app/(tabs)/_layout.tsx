@@ -2,10 +2,19 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
+import { getTabIconName } from '../../src/domain/tabIcons.ts';
+
+/** Tab 栏可视内容高度（不含系统底部安全区），确保 6-7 英寸机型图标与文字完整显示。 */
+const TAB_BAR_CONTENT_HEIGHT = 72;
 
 export default function TabLayout() {
   const { c, fs } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  // 不用固定 paddingBottom，避免覆盖 React Navigation 默认的安全区留白导致文字贴边/裁切
+  const bottomPad = Math.max(insets.bottom, 8);
+
   return (
     <Tabs
       screenOptions={({ route }) => ({
@@ -15,24 +24,31 @@ export default function TabLayout() {
           backgroundColor: c.surface,
           borderTopWidth: 1,
           borderTopColor: c.border,
-          height: 64,
-          paddingBottom: 6,
-          paddingTop: 6,
+          height: TAB_BAR_CONTENT_HEIGHT + bottomPad,
+          paddingTop: 8,
+          paddingBottom: bottomPad,
         },
+        tabBarItemStyle: { paddingVertical: 4, justifyContent: 'center' },
         headerShown: false,
-        tabBarLabelStyle: { fontSize: fs(10), fontWeight: '600', marginTop: 2 },
+        tabBarLabelStyle: {
+          fontSize: fs(11),
+          fontWeight: '600',
+          marginTop: 3,
+          lineHeight: fs(15),
+          includeFontPadding: false,
+        },
         tabBarIcon: ({ focused }) => {
-          const name = route.name === 'today' ? (focused ? 'calendar' : 'calendar-outline')
-            : route.name === 'customers' ? (focused ? 'people' : 'people-outline')
-            : route.name === 'stats' ? (focused ? 'stats-chart' : 'stats-chart-outline')
-            : (focused ? 'settings' : 'settings-outline');
+          const name = getTabIconName(route.name, focused) as React.ComponentProps<typeof Ionicons>['name'];
           return (
             <View style={{
-              width: 42, height: 26, borderRadius: 13,
+              width: 46,
+              height: 28,
+              borderRadius: 14,
               backgroundColor: focused ? c.primarySoft : 'transparent',
-              alignItems: 'center', justifyContent: 'center',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}>
-              <Ionicons name={name} size={20} color={focused ? c.primary : c.muted} />
+              <Ionicons name={name} size={fs(21)} color={focused ? c.primary : c.muted} />
             </View>
           );
         },

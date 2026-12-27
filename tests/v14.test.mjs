@@ -229,8 +229,10 @@ test('DAO 修改预约：改客户地址与扩展次数联动，已收款拒绝�
 
 test('v1.4 页面结构：Tab 图标、完整月历、统计区间、设置五大分区', () => {
   const tabs = read('app/(tabs)/_layout.tsx');
-  for (const icon of ['calendar-outline', 'people-outline', 'stats-chart-outline', 'settings-outline']) {
-    assert.ok(tabs.includes(icon), `Tab 缺少图标 ${icon}`);
+  assert.ok(tabs.includes('getTabIconName'), 'Tab 应通过路由名解析图标');
+  const tabIcons = read('src/domain/tabIcons.ts');
+  for (const icon of ['calendar-outline', 'people-outline', 'bar-chart-outline', 'settings-outline']) {
+    assert.ok(tabIcons.includes(icon), `Tab 缺少图标 ${icon}`);
   }
   const today = read('app/(tabs)/today/index.tsx');
   assert.ok(today.includes('<MonthCalendar'), '今日排期应使用完整月历');

@@ -18,7 +18,7 @@ export default function CustomersScreen() {
   useFocusEffect(useCallback(() => {
     let active = true;
     setLoading(true);
-    void listCustomers(db, { search, sortBy: 'route' }).then((data) => {
+    void listCustomers(db, { search }).then((data) => {
       if (!active) return;
       setRows(data);
       setLoading(false);
@@ -39,7 +39,7 @@ export default function CustomersScreen() {
         <TouchableOpacity key={cust.id} onPress={() => router.push(`/customer/${cust.id}`)}>
           <Card>
             <Text style={s.name}>{cust.name}</Text>
-            <Text style={s.meta}>{cust.phone || '未填电话'}　|　路线序号 {cust.route_seq}</Text>
+            <Text style={s.meta}>{cust.phone || '未填电话'}</Text>
             {cust.address ? <Text style={s.meta}>{cust.address}</Text> : null}
           </Card>
         </TouchableOpacity>

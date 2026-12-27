@@ -222,8 +222,10 @@ export function Field({
       <TextInput
         style={{
           backgroundColor: c.surfaceAlt, borderRadius: radius.sm, borderWidth: 1, borderColor: c.border,
-          paddingHorizontal: compact ? 10 : 12, paddingVertical: compact ? 4 : 8,
+          paddingHorizontal: compact ? 10 : 12, paddingVertical: compact ? 5 : 8,
           color: c.text, fontSize: fs(compact ? 14 : 15),
+          lineHeight: fs(compact ? 20 : 22),
+          includeFontPadding: false,
           minHeight: multiline ? (compact ? 64 : 80) : (compact ? 38 : 44),
           textAlignVertical: 'center',
         }}
