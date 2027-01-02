@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Alert, StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { Badge, Card, EmptyState, Field, GhostButton, Loading, PrimaryButton, Row, Screen, SectionTitle } from '../../src/components/ui.tsx';
+import { Badge, Card, EmptyState, Field, GhostButton, Loading, PhoneLink, PrimaryButton, Row, Screen, SectionTitle } from '../../src/components/ui.tsx';
 import { cancelAppointment, completeVisit, getAppointmentDetail, markPaid, skipVisit } from '../../src/dao/appointments.ts';
 import type { AppointmentDetail } from '../../src/db/types.ts';
 import { canCollect, dueAmountCents, payStatusLabel } from '../../src/domain/billing.ts';
@@ -47,7 +47,7 @@ export default function AppointmentDetailScreen() {
         </Row>
         <Text style={s.meta}>首次上门：{formatDateTime(detail.start_at)}</Text>
         {detail.customer_address ? <Text style={s.meta}>地址：{detail.customer_address}</Text> : null}
-        {detail.customer_phone ? <Text style={s.meta}>电话：{detail.customer_phone}</Text> : null}
+        <PhoneLink phone={detail.customer_phone} label={detail.customer_phone ? `电话：${detail.customer_phone}（点击拨打）` : undefined} style={s.meta} />
         <Text style={s.meta}>计划 {detail.plan_count} 次，已完成 {detail.used_count} 次；单价 {formatCents(detail.price_cents)}</Text>
         {detail.note ? <Text style={s.meta}>备注：{detail.note}</Text> : null}
       </Card>

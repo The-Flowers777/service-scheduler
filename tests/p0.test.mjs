@@ -34,8 +34,8 @@ test('P0-1：FAB 传入月历选中日期，新增页支持自选日期与云端
   assert.match(form, /setDateOffset\(Math\.round\(\(startOfDay\(parsed\.startAt\)/);
 });
 
-test('P0-2：备份 v2 导出、v1/v2 兼容与未知列过滤', () => {
-  assert.equal(BACKUP_FORMAT_VERSION, 2);
+test('P0-2：备份 v3 导出、v1/v2/v3 兼容与未知列过滤', () => {
+  assert.equal(BACKUP_FORMAT_VERSION, 3);
   const legacy = {
     schemaVersion: 1,
     exportedAt: 1700000000000,
@@ -52,7 +52,7 @@ test('P0-2：备份 v2 导出、v1/v2 兼容与未知列过滤', () => {
 
   const current = parseBackup(createBackup({ customers: [{ id: 'c1', name: '李姐' }] }));
   assert.equal(current.ok, true);
-  assert.equal(current.data.schemaVersion, 2);
+  assert.equal(current.data.schemaVersion, 3);
   assert.equal(parseBackup(createBackup({}, 99)).ok, false);
   assert.equal(parseBackup('{broken').ok, false);
 });

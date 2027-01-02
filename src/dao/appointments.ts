@@ -2,8 +2,10 @@ import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 import type { Appointment, AppointmentDetail, AppointmentMode, CreateAppointmentInput, Customer, ServiceVisit } from '../db/types.ts';
 import { reconcileAfterDeleteOne, reconcileVisitPlan } from '../domain/appointmentEdit.ts';
 import { nextPayStatusOnCompletion } from '../domain/billing.ts';
+import { mergeCalendarMarks, type CalendarMarkEntry, type DayMarkTone } from '../domain/calendarMarks.ts';
 import { CONFLICT_WINDOW_MS, findVisitConflicts, formatVisitConflicts, type ConflictMode, type ExistingVisitSlot, type VisitConflict } from '../domain/conflict.ts';
 import { generateVisitTimes } from '../domain/schedule.ts';
+import { dateKey } from '../utils/date.ts';
 import { uid } from '../utils/id.ts';
 import { countRemaining, listVisits } from './serviceVisits.ts';
 
@@ -60,6 +62,7 @@ async function queryExistingSlots(
      JOIN appointments a ON a.id = v.appointment_id
      JOIN customers c ON c.id = a.customer_id
      WHERE v.scheduled_at BETWEEN ? AND ?
+       AND v.deleted_at IS NULL AND a.deleted_at IS NULL
        AND a.status <> 'cancelled'
        AND (? IS NULL OR v.appointment_id <> ?)
      ORDER BY v.scheduled_at ASC`,
@@ -102,9 +105,17 @@ export async function listAppointments(db: SQLiteDatabase, query: AppointmentQue
   if (query.payStatus) { where.push('a.pay_status = ?'); params.push(query.payStatus); }
   const orderBy = 'a.start_at ASC';
   const limit = query.limit != null ? ` LIMIT ${Math.max(1, Math.floor(query.limit))}` : '';
+  const conditions = ['a.deleted_at IS NULL', ...where];
   return db.getAllAsync<AppointmentListItem>(
-    `${LIST_SELECT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ${orderBy}${limit}`,
+    `${LIST_SELECT} WHERE ${conditions.join(' AND ')} ORDER BY ${orderBy}${limit}`,
     ...params,
+  );
+}
+
+/** 全部完成待收款的预约清单（按首次上门日升序），用于待收款聚合与统计明细。 */
+export async function listDueAppointments(db: SQLiteDatabase): Promise<AppointmentListItem[]> {
+  return db.getAllAsync<AppointmentListItem>(
+    `${LIST_SELECT} WHERE a.deleted_at IS NULL AND a.pay_status = 'due' AND a.status <> 'cancelled' ORDER BY a.start_at ASC`,
   );
 }
 
@@ -115,12 +126,12 @@ export async function listActiveDateKeys(
   to: number,
 ): Promise<string[]> {
   const startKeys = await db.getAllAsync<{ d: number }>(
-    'SELECT start_at AS d FROM appointments WHERE start_at BETWEEN ? AND ?',
+    'SELECT start_at AS d FROM appointments WHERE start_at BETWEEN ? AND ? AND deleted_at IS NULL',
     from,
     to,
   );
   const visitKeys = await db.getAllAsync<{ d: number }>(
-    'SELECT scheduled_at AS d FROM service_visits WHERE scheduled_at BETWEEN ? AND ?',
+    'SELECT scheduled_at AS d FROM service_visits WHERE scheduled_at BETWEEN ? AND ? AND deleted_at IS NULL',
     from,
     to,
   );
@@ -132,6 +143,31 @@ export async function listActiveDateKeys(
   return [...set];
 }
 
+/** 某月每日打点状态（待收款 / 待服务 / 已完成），合并预约开始日与每次上门日。 */
+export async function listCalendarMarks(
+  db: SQLiteDatabase,
+  from: number,
+  to: number,
+): Promise<Record<string, DayMarkTone>> {
+  const [starts, visitRows] = await Promise.all([
+    db.getAllAsync<{ start_at: number; status: string; pay_status: string }>(
+      'SELECT start_at, status, pay_status FROM appointments WHERE start_at BETWEEN ? AND ? AND deleted_at IS NULL',
+      from, to,
+    ),
+    db.getAllAsync<{ d: number; visit_status: string; status: string; pay_status: string }>(
+      `SELECT v.scheduled_at AS d, v.status AS visit_status, a.status, a.pay_status
+       FROM service_visits v JOIN appointments a ON a.id = v.appointment_id
+       WHERE v.scheduled_at BETWEEN ? AND ? AND v.deleted_at IS NULL AND a.deleted_at IS NULL`,
+      from, to,
+    ),
+  ]);
+  const entries: CalendarMarkEntry[] = [
+    ...starts.map((r) => ({ dateKey: dateKey(r.start_at), status: r.status, payStatus: r.pay_status })),
+    ...visitRows.map((r) => ({ dateKey: dateKey(r.d), status: r.status, payStatus: r.pay_status, visitStatus: r.visit_status })),
+  ];
+  return mergeCalendarMarks(entries);
+}
+
 /** 某一天的预约：开始日落在当天，或多天多次中当天有上门记录的预约都要出现。 */
 export async function listAppointmentsOnDate(
   db: SQLiteDatabase,
@@ -141,8 +177,9 @@ export async function listAppointmentsOnDate(
   const orderBy = 'a.start_at ASC';
   return db.getAllAsync<AppointmentListItem>(
     `${LIST_SELECT}
-     WHERE (a.start_at BETWEEN ? AND ?)
-        OR EXISTS (SELECT 1 FROM service_visits v WHERE v.appointment_id = a.id AND v.scheduled_at BETWEEN ? AND ?)
+     WHERE a.deleted_at IS NULL
+       AND ((a.start_at BETWEEN ? AND ?)
+        OR EXISTS (SELECT 1 FROM service_visits v WHERE v.appointment_id = a.id AND v.deleted_at IS NULL AND v.scheduled_at BETWEEN ? AND ?))
      ORDER BY ${orderBy}`,
     dayStart,
     dayEnd,
@@ -152,11 +189,11 @@ export async function listAppointmentsOnDate(
 }
 
 export async function getAppointment(db: SQLiteDatabase, id: string): Promise<Appointment | null> {
-  return db.getFirstAsync<Appointment>('SELECT * FROM appointments WHERE id = ?', id) ?? null;
+  return db.getFirstAsync<Appointment>('SELECT * FROM appointments WHERE id = ? AND deleted_at IS NULL', id) ?? null;
 }
 
 export async function getAppointmentDetail(db: SQLiteDatabase, id: string): Promise<AppointmentDetail | null> {
-  const row = await db.getFirstAsync<AppointmentListItem>(`${LIST_SELECT} WHERE a.id = ?`, id);
+  const row = await db.getFirstAsync<AppointmentListItem>(`${LIST_SELECT} WHERE a.deleted_at IS NULL AND a.id = ?`, id);
   if (!row) return null;
   const visits = await listVisits(db, id);
   return { ...row, visits };
@@ -214,7 +251,7 @@ export async function completeVisit(
 ): Promise<VisitCompletion> {
   let result!: VisitCompletion;
   await db.withTransactionAsync(async () => {
-    const visit = await db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ?', visitId);
+    const visit = await db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ? AND deleted_at IS NULL', visitId);
     if (!visit) throw new Error('服务记录不存在');
     if (visit.status === 'done') {
       const appt = await getAppointment(db, visit.appointment_id);
@@ -226,7 +263,7 @@ export async function completeVisit(
     if (!appt) throw new Error('预约不存在');
     const ts = Date.now();
     await db.runAsync(
-      `UPDATE service_visits SET status='done', actual_start=?, duration_min=?, note=COALESCE(?, note), updated_at=? WHERE id=?`,
+      `UPDATE service_visits SET status='done', actual_start=?, duration_min=?, note=COALESCE(?, note), updated_at=? WHERE id=? AND deleted_at IS NULL`,
       patch.actualStart ?? ts,
       patch.durationMin ?? null,
       patch.note ?? null,
@@ -239,7 +276,7 @@ export async function completeVisit(
     const payStatus = nextPayStatusOnCompletion({ remaining, current: appt.pay_status, cancelled: appt.status === 'cancelled' });
     const nextStatus = appt.status === 'cancelled' ? 'cancelled' : remaining === 0 ? 'done' : 'in_progress';
     await db.runAsync(
-      'UPDATE appointments SET used_count=?, pay_status=?, status=?, updated_at=? WHERE id=?',
+      'UPDATE appointments SET used_count=?, pay_status=?, status=?, updated_at=? WHERE id=? AND deleted_at IS NULL',
       usedCount, payStatus, nextStatus, ts, appt.id,
     );
     result = { visitId, payStatus, remaining, usedCount, unchanged: false };
@@ -251,7 +288,7 @@ export async function completeVisit(
 export async function skipVisit(db: SQLiteDatabase, visitId: string, note?: string): Promise<VisitCompletion> {
   let result!: VisitCompletion;
   await db.withTransactionAsync(async () => {
-    const visit = await db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ?', visitId);
+    const visit = await db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ? AND deleted_at IS NULL', visitId);
     if (!visit) throw new Error('服务记录不存在');
     if (visit.status === 'skipped' || visit.status === 'done') {
       const appt = await getAppointment(db, visit.appointment_id);
@@ -262,14 +299,14 @@ export async function skipVisit(db: SQLiteDatabase, visitId: string, note?: stri
     if (!appt) throw new Error('预约不存在');
     const ts = Date.now();
     await db.runAsync(
-      "UPDATE service_visits SET status='skipped', note=COALESCE(?, note), updated_at=? WHERE id=?",
+      "UPDATE service_visits SET status='skipped', note=COALESCE(?, note), updated_at=? WHERE id=? AND deleted_at IS NULL",
       note ?? null, ts, visitId,
     );
     const remaining = await countRemaining(db, visit.appointment_id);
     const payStatus = nextPayStatusOnCompletion({ remaining, current: appt.pay_status, cancelled: appt.status === 'cancelled' });
     const nextStatus = appt.status === 'cancelled' ? 'cancelled' : remaining === 0 ? 'done' : 'in_progress';
     await db.runAsync(
-      'UPDATE appointments SET pay_status=?, status=?, updated_at=? WHERE id=?',
+      'UPDATE appointments SET pay_status=?, status=?, updated_at=? WHERE id=? AND deleted_at IS NULL',
       payStatus, nextStatus, ts, appt.id,
     );
     result = { visitId, payStatus, remaining, usedCount: appt.used_count, unchanged: false };
@@ -284,7 +321,7 @@ export async function markPaid(db: SQLiteDatabase, appointmentId: string, paidCe
     if (!appt) throw new Error('预约不存在');
     if (appt.pay_status !== 'due') throw new Error('当前状态不能收款（服务尚未全部完成或已收款）');
     await db.runAsync(
-      "UPDATE appointments SET pay_status='paid', paid_cents=?, paid_at=?, updated_at=? WHERE id=?",
+      "UPDATE appointments SET pay_status='paid', paid_cents=?, paid_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL",
       paidCents, paidAt, Date.now(), appointmentId,
     );
   });
@@ -292,21 +329,23 @@ export async function markPaid(db: SQLiteDatabase, appointmentId: string, paidCe
 
 export async function cancelAppointment(db: SQLiteDatabase, appointmentId: string): Promise<void> {
   await db.runAsync(
-    "UPDATE appointments SET status='cancelled', pay_status=CASE WHEN pay_status='paid' THEN pay_status ELSE 'not_due' END, updated_at=? WHERE id=?",
+    "UPDATE appointments SET status='cancelled', pay_status=CASE WHEN pay_status='paid' THEN pay_status ELSE 'not_due' END, updated_at=? WHERE id=? AND deleted_at IS NULL",
     Date.now(), appointmentId,
   );
 }
 
 export async function updateAppointmentNote(db: SQLiteDatabase, appointmentId: string, note: string): Promise<void> {
-  await db.runAsync('UPDATE appointments SET note=?, updated_at=? WHERE id=?', note, Date.now(), appointmentId);
+  await db.runAsync('UPDATE appointments SET note=?, updated_at=? WHERE id=? AND deleted_at IS NULL', note, Date.now(), appointmentId);
 }
 
-export async function deleteAppointment(db: SQLiteDatabase, appointmentId: string): Promise<void> {
-  const appt = await getAppointment(db, appointmentId);
-  if (appt?.pay_status === 'paid') throw new Error('已收款的预约不能删除');
+/** 软删除整笔预约及其所有上门记录；已进入 7 天回收站，可恢复。已收款仍禁止删除。 */
+export async function deleteAppointment(db: SQLiteDatabase, appointmentId: string, now: number = Date.now()): Promise<void> {
   await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM service_visits WHERE appointment_id = ?', appointmentId);
-    await db.runAsync('DELETE FROM appointments WHERE id = ?', appointmentId);
+    const appt = await getAppointment(db, appointmentId);
+    if (!appt) throw new Error('预约不存在');
+    if (appt.pay_status === 'paid') throw new Error('已收款的预约不能删除');
+    await db.runAsync('UPDATE appointments SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL', now, now, appointmentId);
+    await db.runAsync('UPDATE service_visits SET deleted_at=?, updated_at=? WHERE appointment_id=? AND deleted_at IS NULL', now, now, appointmentId);
   });
 }
 
@@ -376,12 +415,12 @@ export async function updateAppointment(
       await assertNoConflict(db, candidateTimes, options, appointmentId);
       for (const v of plan.keep) {
         await db.runAsync(
-          'UPDATE service_visits SET visit_seq=?, scheduled_at=?, updated_at=? WHERE id=?',
+          'UPDATE service_visits SET visit_seq=?, scheduled_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL',
           v.visit_seq, v.scheduled_at, ts, v.id,
         );
       }
       for (const vid of plan.deleteIds) {
-        await db.runAsync('DELETE FROM service_visits WHERE id = ?', vid);
+        await db.runAsync('UPDATE service_visits SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL', ts, ts, vid);
       }
       for (const v of plan.add) {
         await db.runAsync(
@@ -403,7 +442,7 @@ export async function updateAppointment(
       `UPDATE appointments SET
         service_type_id=?, service_type_name=?, mode=?, start_at=?, end_at=?,
         plan_count=?, used_count=?, price_cents=?, status=?, pay_status=?, note=?, updated_at=?
-       WHERE id=?`,
+       WHERE id=? AND deleted_at IS NULL`,
       patch.serviceTypeId !== undefined ? patch.serviceTypeId : appt.service_type_id,
       patch.serviceTypeName ?? appt.service_type_name,
       mode, startAt, endAt, planCount, usedCount,
@@ -419,7 +458,7 @@ export async function updateAppointment(
 export async function deleteVisitOnly(db: SQLiteDatabase, visitId: string): Promise<{ appointmentId: string; remainingVisits: number }> {
   let result!: { appointmentId: string; remainingVisits: number };
   await db.withTransactionAsync(async () => {
-    const visit = await db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ?', visitId);
+    const visit = await db.getFirstAsync<ServiceVisit>('SELECT * FROM service_visits WHERE id = ? AND deleted_at IS NULL', visitId);
     if (!visit) throw new Error('服务记录不存在');
     const appt = await getAppointment(db, visit.appointment_id);
     if (!appt) throw new Error('预约不存在');
@@ -429,16 +468,16 @@ export async function deleteVisitOnly(db: SQLiteDatabase, visitId: string): Prom
       existing: visits, deleteVisitId: visitId, cancelled: appt.status === 'cancelled',
     });
     const ts = Date.now();
-    await db.runAsync('DELETE FROM service_visits WHERE id = ?', visitId);
+    await db.runAsync('UPDATE service_visits SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL', ts, ts, visitId);
     if (derived.remainingVisits === 0) {
-      await db.runAsync('DELETE FROM appointments WHERE id = ?', appt.id);
+      await db.runAsync('UPDATE appointments SET deleted_at=?, updated_at=? WHERE id=? AND deleted_at IS NULL', ts, ts, appt.id);
     } else {
       const rest = visits.filter((v) => v.id !== visitId).sort((a, b) => a.visit_seq - b.visit_seq);
       for (let i = 0; i < rest.length; i += 1) {
-        await db.runAsync('UPDATE service_visits SET visit_seq=?, updated_at=? WHERE id=?', i + 1, ts, rest[i].id);
+        await db.runAsync('UPDATE service_visits SET visit_seq=?, updated_at=? WHERE id=? AND deleted_at IS NULL', i + 1, ts, rest[i].id);
       }
       await db.runAsync(
-        `UPDATE appointments SET mode=?, start_at=?, end_at=?, plan_count=?, used_count=?, status=?, pay_status=?, updated_at=? WHERE id=?`,
+        `UPDATE appointments SET mode=?, start_at=?, end_at=?, plan_count=?, used_count=?, status=?, pay_status=?, updated_at=? WHERE id=? AND deleted_at IS NULL`,
         derived.mode, derived.startAt, derived.endAt, derived.planCount, derived.usedCount,
         derived.status, derived.payStatus, ts, appt.id,
       );

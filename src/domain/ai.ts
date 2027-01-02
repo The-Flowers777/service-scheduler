@@ -162,14 +162,25 @@ export function noteRejectText(reason: AiNoteResult['reason']): string {
   return '没有可整理的内容';
 }
 
-export function aiErrorText(error: unknown): string {
+/** 错误码 → 面向用户的提示；mode='asr' 时不误报「已改用本地规则填充」。 */
+export function aiErrorText(error: unknown, mode: 'fill' | 'asr' = 'fill'): string {
   const code = error instanceof Error ? error.message : '';
   if (code === 'AI_BAD_CONFIG') return '服务地址无效，请以 https:// 开头';
-  if (code === 'AI_TIMEOUT') return '云端响应超时，已改用本地规则填充';
-  if (code === 'AI_BAD_JSON' || code === 'AI_BAD_SCHEMA') return '云端返回格式异常，已改用本地规则填充';
+  if (code === 'AI_TIMEOUT') return mode === 'asr' ? '语音转写超时，请重试或改为手输一句话' : '云端响应超时，已改用本地规则填充';
+  if (code === 'AI_BAD_JSON' || code === 'AI_BAD_SCHEMA') return mode === 'asr' ? '云端返回格式异常，请重试或改为手输一句话' : '云端返回格式异常，已改用本地规则填充';
   if (code === 'ASR_FAILED') return '语音识别失败，请重说或手动输入';
-  if (code === 'AI_EMPTY_RESPONSE') return '云端未返回内容，已改用本地规则填充';
-  if (code === 'AI_NETWORK') return '无法连接云端服务，已改用本地规则填充';
+  if (code === 'ASR_NOT_CONFIGURED') return '语音识别未配置：请在云端代理环境变量添加 BAIDU_API_KEY（或 BAIDU_AK/SK）';
+  if (code === 'LLM_NOT_CONFIGURED') return `文本整理未配置：请在云端代理环境变量添加 LLM_API_KEY${mode === 'fill' ? '，已改用本地规则填充' : ''}`;
+  if (code === 'ASR_TOKEN_FAILED') return '百度语音鉴权失败：请检查 BAIDU_API_KEY 与短语音识别权限';
+  if (code === 'AI_UPSTREAM') return '云端模型调用失败，请检查智谱 API Key 与模型名，已改用本地规则填充';
+  if (code === 'AI_EMPTY_RESPONSE') return mode === 'asr' ? '云端未返回识别内容，请重试' : '云端未返回内容，已改用本地规则填充';
+  if (code === 'AI_NETWORK') return mode === 'asr' ? '无法连接云端服务，请检查网络或改为手输' : '无法连接云端服务，已改用本地规则填充';
   if (code === 'AI_UNAUTHORIZED') return '云端访问口令无效，请在设置中检查';
-  return '云端暂时不可用，已改用本地规则填充';
+  if (code === 'AI_HTTP_504') return '云端响应超时，请检查函数超时是否设为 30 秒，已改用本地规则填充';
+  if (code === 'BODY_TOO_LARGE' || code === 'AI_HTTP_413') return '音频或内容过大，请缩短录音时长';
+  if (code === 'AI_HTTP_503') return '云端服务未配置或暂不可用，已改用本地规则填充';
+  if (code === 'AI_HTTP_502') return '云端上游服务异常，已改用本地规则填充';
+  const http = /^AI_HTTP_(\d+)$/.exec(code);
+  if (http) return `云端暂时不可用（HTTP ${http[1]}），已改用本地规则填充`;
+  return mode === 'asr' ? '语音转写失败，请重试或改为手输一句话' : '云端暂时不可用，已改用本地规则填充';
 }

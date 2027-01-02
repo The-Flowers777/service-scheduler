@@ -6,7 +6,7 @@ import Slider from '@react-native-community/slider';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Card, Chip, Field, GhostButton, PrimaryButton, Row, Screen } from '../../src/components/ui.tsx';
 import { checkAppointmentConflicts, createAppointment } from '../../src/dao/appointments.ts';
-import { createCustomer, findCustomerByPhone } from '../../src/dao/customers.ts';
+import { createCustomer, findCustomerByPhone, getCustomer } from '../../src/dao/customers.ts';
 import { listServiceTypes } from '../../src/dao/serviceTypes.ts';
 import type { AppointmentMode, ServiceType } from '../../src/db/types.ts';
 import { formatVisitConflicts } from '../../src/domain/conflict.ts';
@@ -28,7 +28,7 @@ export default function NewAppointmentScreen() {
   const db = useSQLiteContext();
   const { c, fs, spacing } = useAppTheme();
   const s = useMemo(() => makeStyles(c, fs, spacing), [c, fs, spacing]);
-  const params = useLocalSearchParams<{ date?: string }>();
+  const params = useLocalSearchParams<{ date?: string; customerId?: string }>();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [dateOffset, setDateOffset] = useState(() => dateOffsetFromKey(String(params.date ?? '')) ?? 0);
@@ -63,6 +63,17 @@ export default function NewAppointmentScreen() {
   useEffect(() => {
     if (types.length > 0 && !serviceTypeId) setServiceTypeId(types[0].id);
   }, [types, serviceTypeId]);
+  useEffect(() => {
+    const cid = String(params.customerId ?? '');
+    if (!cid) return;
+    void getCustomer(db, cid).then((cust) => {
+      if (!cust) return;
+      setMatchedCustomerId(cust.id);
+      setName(cust.name);
+      setPhone(cust.phone ?? '');
+      setAddress(cust.address ?? '');
+    });
+  }, [db, params.customerId]);
   useEffect(() => {
     if (phone.replace(/\D/g, '').length < 7) return;
     void findCustomerByPhone(db, phone.trim()).then((customer) => {
@@ -160,7 +171,7 @@ export default function NewAppointmentScreen() {
       setBusy('');
       await runFill(text);
     } catch (error) {
-      setAiHint(aiErrorText(error));
+      setAiHint(`${aiErrorText(error, 'asr')}；也可在下方手输一句话后点智能填充`);
     } finally {
       setBusy('');
     }

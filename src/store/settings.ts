@@ -12,6 +12,7 @@ const KEY_AI_NOTE = 'pref.aiNoteEnabled';
 const KEY_AI_ENDPOINT = 'pref.aiEndpoint';
 const KEY_AI_TOKEN = 'pref.aiToken';
 const KEY_CONFLICT = 'pref.conflictMode';
+const KEY_REMINDERS = 'pref.remindersEnabled';
 
 function validMode(v: string | null): ThemeMode {
   return v === 'light' || v === 'dark' || v === 'system' ? v : 'dark';
@@ -32,6 +33,7 @@ interface SettingsState {
   themeMode: ThemeMode;
   fontSize: FontSizeKey;
   conflictMode: ConflictMode;
+  remindersEnabled: boolean;
   aiFillEnabled: boolean;
   aiVoiceEnabled: boolean;
   aiNoteEnabled: boolean;
@@ -43,6 +45,7 @@ interface SettingsState {
   setThemeMode: (mode: ThemeMode) => void;
   setFontSize: (size: FontSizeKey) => void;
   setConflictMode: (mode: ConflictMode) => void;
+  setRemindersEnabled: (on: boolean) => void;
   setAiFillEnabled: (on: boolean) => void;
   setAiVoiceEnabled: (on: boolean) => void;
   setAiNoteEnabled: (on: boolean) => void;
@@ -54,6 +57,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   themeMode: 'dark',
   fontSize: 'normal',
   conflictMode: 'block',
+  remindersEnabled: true,
   aiFillEnabled: false,
   aiVoiceEnabled: true,
   aiNoteEnabled: false,
@@ -63,10 +67,16 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   /** 在数据库初始化完成后调用，读出已保存偏好；失败时保留默认值。 */
   hydrate: async () => {
     try {
-      const [mode, font, conflict] = await Promise.all([
-        Storage.getItemAsync(KEY_MODE), Storage.getItemAsync(KEY_FONT), Storage.getItemAsync(KEY_CONFLICT),
+      const [mode, font, conflict, reminders] = await Promise.all([
+        Storage.getItemAsync(KEY_MODE), Storage.getItemAsync(KEY_FONT),
+        Storage.getItemAsync(KEY_CONFLICT), Storage.getItemAsync(KEY_REMINDERS),
       ]);
-      set({ themeMode: validMode(mode), fontSize: validFont(font), conflictMode: validConflictMode(conflict), hydrated: true });
+      set({
+        themeMode: validMode(mode), fontSize: validFont(font),
+        conflictMode: validConflictMode(conflict),
+        remindersEnabled: validBool(reminders, true),
+        hydrated: true,
+      });
     } catch {
       set({ hydrated: true });
     }
@@ -103,6 +113,10 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setConflictMode: (conflictMode) => {
     void Storage.setItemAsync(KEY_CONFLICT, conflictMode).catch(() => undefined);
     set({ conflictMode });
+  },
+  setRemindersEnabled: (remindersEnabled) => {
+    void Storage.setItemAsync(KEY_REMINDERS, remindersEnabled ? '1' : '0').catch(() => undefined);
+    set({ remindersEnabled });
   },
   setAiFillEnabled: (aiFillEnabled) => {
     void Storage.setItemAsync(KEY_AI_FILL, aiFillEnabled ? '1' : '0').catch(() => undefined);

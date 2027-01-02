@@ -1,13 +1,14 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Card, Chip, EmptyState, Loading, Row, Screen, SectionTitle } from '../../../src/components/ui.tsx';
-import { listAppointments } from '../../../src/dao/appointments.ts';
-import { computeStats, type StatsResult } from '../../../src/domain/stats.ts';
+import { Card, Chip, CollapsibleCard, EmptyState, Loading, Row, Screen, SectionTitle } from '../../../src/components/ui.tsx';
+import { listDueAppointments, type AppointmentListItem } from '../../../src/dao/appointments.ts';
+import { aggregateStats } from '../../../src/dao/stats.ts';
+import type { StatsResult } from '../../../src/domain/stats.ts';
 import { buildStatsRange, STATS_PERIOD_OPTIONS, type StatsPeriodKey, type StatsRange } from '../../../src/domain/statsPeriod.ts';
 import { useAppTheme } from '../../../src/hooks/useAppTheme.ts';
 import { seriesColor } from '../../../src/theme.ts';
@@ -22,6 +23,7 @@ export default function StatsScreen() {
   const [customFrom, setCustomFrom] = useState(() => formatDate(Date.now() - 6 * 86_400_000));
   const [customTo, setCustomTo] = useState(() => formatDate(Date.now()));
   const [stats, setStats] = useState<StatsResult | null>(null);
+  const [dueRows, setDueRows] = useState<AppointmentListItem[]>([]);
 
   const range: StatsRange | null = useMemo(
     () => buildStatsRange(period, Date.now(), customFrom, customTo),
@@ -31,15 +33,13 @@ export default function StatsScreen() {
   useFocusEffect(useCallback(() => {
     if (!range) { setStats(null); return; }
     let active = true;
-    void listAppointments(db, { dateFrom: range.from, dateTo: range.to, limit: 5000 }).then((rows) => {
+    void Promise.all([
+      aggregateStats(db, range.from, range.to),
+      listDueAppointments(db),
+    ]).then(([aggregated, due]) => {
       if (!active) return;
-      setStats(computeStats(rows.map((r) => ({
-        service_type_name: r.service_type_name,
-        price_cents: r.price_cents,
-        plan_count: r.plan_count,
-        pay_status: r.pay_status,
-        paid_cents: r.paid_cents,
-      }))));
+      setStats(aggregated);
+      setDueRows(due);
     });
     return () => { active = false; };
   }, [db, range?.from, range?.to]));
@@ -61,6 +61,9 @@ export default function StatsScreen() {
   };
 
   const max = Math.max(1, ...(stats?.byType.map((t) => t.paidCents + t.dueCents) ?? [1]));
+  const maxCustomer = Math.max(1, ...(stats?.byCustomer.map((t) => t.paidCents + t.dueCents) ?? [1]));
+  const maxMonth = Math.max(1, ...(stats?.monthly.map((t) => t.paidCents + t.dueCents) ?? [1]));
+  const dueTotal = dueRows.reduce((sum, r) => sum + r.price_cents * r.plan_count, 0);
 
   return (
     <Screen>
@@ -117,6 +120,22 @@ export default function StatsScreen() {
             </Text>
           </LinearGradient>
 
+          <CollapsibleCard
+            icon="cash-outline"
+            title="待收款明细"
+            subtitle={dueRows.length > 0 ? `${dueRows.length} 笔 · ${formatCents(dueTotal)}（点开去收款）` : '暂无已完工待收款'}
+          >
+            {dueRows.length === 0 ? <Text style={s.footnote}>服务全部完成后才会进入应收，服务中金额不计欠款。</Text> : dueRows.map((r) => (
+              <TouchableOpacity key={r.id} style={s.dueRow} onPress={() => router.push(`/appointment/${r.id}`)} accessibilityRole="button">
+                <View style={{ flex: 1 }}>
+                  <Text style={s.typeName}>{r.customer_name} · {r.service_type_name}</Text>
+                  <Text style={s.typeMeta}>{formatDate(r.start_at)} · 共 {r.plan_count} 次</Text>
+                </View>
+                <Text style={s.dueAmount}>{formatCents(r.price_cents * r.plan_count)}</Text>
+              </TouchableOpacity>
+            ))}
+          </CollapsibleCard>
+
           <SectionTitle icon="pie-chart-outline">按服务类型</SectionTitle>
           {stats.byType.length === 0 ? <EmptyState text="该时间段内还没有预约数据" icon="bar-chart-outline" /> : stats.byType.map((t, idx) => {
             const color = seriesColor(c, idx);
@@ -135,7 +154,47 @@ export default function StatsScreen() {
               </Card>
             );
           })}
-          <Text style={s.footnote}>统计按预约首次上门日归属区间；应收只计已全部完成待收款的预约，服务中金额不计欠款。</Text>
+
+          <SectionTitle icon="people-outline">按客户排行</SectionTitle>
+          {stats.byCustomer.length === 0 ? <EmptyState text="暂无客户数据" icon="people-outline" /> : stats.byCustomer.slice(0, 8).map((t, idx) => {
+            const color = seriesColor(c, idx);
+            const width = Math.max(4, Math.round(((t.paidCents + t.dueCents) / maxCustomer) * 100));
+            return (
+              <Card key={t.name} style={s.typeCard}>
+                <View style={s.typeHeader}>
+                  <View style={[s.typeDot, { backgroundColor: color }]} />
+                  <Text style={s.typeName}>{t.name}</Text>
+                  <Text style={s.typeCount}>{t.count} 笔</Text>
+                </View>
+                <View style={s.barBg}>
+                  <View style={[s.barFill, { width: `${width}%`, backgroundColor: color }]} />
+                </View>
+                <Text style={s.typeMeta}>已收 {formatCents(t.paidCents)}　应收 {formatCents(t.dueCents)}</Text>
+              </Card>
+            );
+          })}
+
+          <SectionTitle icon="trending-up-outline">月度趋势</SectionTitle>
+          {stats.monthly.length === 0 ? <EmptyState text="暂无月度数据" icon="trending-up-outline" /> : stats.monthly.map((m, idx) => {
+            const color = seriesColor(c, idx);
+            const width = Math.max(4, Math.round(((m.paidCents + m.dueCents) / maxMonth) * 100));
+            return (
+              <Card key={m.month} style={s.typeCard}>
+                <View style={s.typeHeader}>
+                  <View style={[s.typeDot, { backgroundColor: color }]} />
+                  <Text style={s.typeName}>{m.month}</Text>
+                  <Text style={s.typeCount}>{m.count} 笔</Text>
+                </View>
+                <View style={s.barBg}>
+                  <View style={[s.barFill, { width: `${width}%`, backgroundColor: color }]} />
+                </View>
+                <Text style={s.typeMeta}>已收 {formatCents(m.paidCents)}　应收 {formatCents(m.dueCents)}</Text>
+              </Card>
+            );
+          })}
+          <Text style={s.footnote}>
+            统计口径：按预约首次上门日归属区间与月份（多天多次跨月不拆分到各上门月）；应收只计已全部完成待收款的预约，服务中金额不计欠款。
+          </Text>
         </>
       )}
     </Screen>
@@ -174,6 +233,8 @@ function makeStyles(
     barBg: { height: 8, backgroundColor: c.surfaceAlt, borderRadius: 4, marginVertical: 10, overflow: 'hidden' },
     barFill: { height: 8, borderRadius: 4 },
     typeMeta: { color: c.muted, fontSize: fs(12) },
+    dueRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.border },
+    dueAmount: { color: c.warning, fontSize: fs(15), fontWeight: '700' },
     footnote: { color: c.muted, fontSize: fs(11), lineHeight: 16, marginTop: spacing.sm },
   });
 }

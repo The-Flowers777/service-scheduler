@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   paid_at INTEGER,
   paid_cents INTEGER,
   note TEXT,
+  deleted_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -54,6 +55,7 @@ CREATE INDEX IF NOT EXISTS idx_appt_start ON appointments(start_at);
 CREATE INDEX IF NOT EXISTS idx_appt_customer ON appointments(customer_id);
 CREATE INDEX IF NOT EXISTS idx_appt_status ON appointments(status);
 CREATE INDEX IF NOT EXISTS idx_appt_pay ON appointments(pay_status);
+CREATE INDEX IF NOT EXISTS idx_appt_deleted ON appointments(deleted_at);
 
 CREATE TABLE IF NOT EXISTS service_visits (
   id TEXT PRIMARY KEY,
@@ -64,11 +66,13 @@ CREATE TABLE IF NOT EXISTS service_visits (
   duration_min INTEGER,
   status TEXT NOT NULL DEFAULT 'planned',
   note TEXT,
+  deleted_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_visit_appt ON service_visits(appointment_id);
 CREATE INDEX IF NOT EXISTS idx_visit_scheduled ON service_visits(scheduled_at);
+CREATE INDEX IF NOT EXISTS idx_visit_deleted ON service_visits(deleted_at);
 
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -88,7 +92,7 @@ export const TABLE_NAMES = [
 export const TABLE_COLUMNS: Record<(typeof TABLE_NAMES)[number], readonly string[]> = {
   customers: ['id', 'name', 'phone', 'address', 'note', 'created_at', 'updated_at'],
   service_types: ['id', 'name', 'default_price_cents', 'default_duration_min', 'color', 'sort_order', 'active', 'created_at', 'updated_at'],
-  appointments: ['id', 'customer_id', 'service_type_id', 'service_type_name', 'mode', 'start_at', 'end_at', 'plan_count', 'used_count', 'price_cents', 'status', 'pay_status', 'paid_at', 'paid_cents', 'note', 'created_at', 'updated_at'],
-  service_visits: ['id', 'appointment_id', 'visit_seq', 'scheduled_at', 'actual_start', 'duration_min', 'status', 'note', 'created_at', 'updated_at'],
+  appointments: ['id', 'customer_id', 'service_type_id', 'service_type_name', 'mode', 'start_at', 'end_at', 'plan_count', 'used_count', 'price_cents', 'status', 'pay_status', 'paid_at', 'paid_cents', 'note', 'deleted_at', 'created_at', 'updated_at'],
+  service_visits: ['id', 'appointment_id', 'visit_seq', 'scheduled_at', 'actual_start', 'duration_min', 'status', 'note', 'deleted_at', 'created_at', 'updated_at'],
   meta: ['key', 'value'],
 };

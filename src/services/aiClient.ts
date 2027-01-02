@@ -34,7 +34,12 @@ async function postAi(config: AiCallConfig, mode: AiProxyMode, payload: Record<s
       } catch {
         code = '';
       }
-      if (code === 'ASR_FAILED' || code === 'AI_BAD_SCHEMA' || code === 'AI_EMPTY_RESPONSE') throw new Error(code);
+      const forwardable = new Set([
+        'ASR_FAILED', 'ASR_NOT_CONFIGURED', 'ASR_TOKEN_FAILED',
+        'LLM_NOT_CONFIGURED', 'AI_UPSTREAM', 'AI_BAD_SCHEMA',
+        'AI_EMPTY_RESPONSE', 'BODY_TOO_LARGE',
+      ]);
+      if (forwardable.has(code)) throw new Error(code);
       throw new Error(`AI_HTTP_${res.status}`);
     }
     return parseAiJson(text);

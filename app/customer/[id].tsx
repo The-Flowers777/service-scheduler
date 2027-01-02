@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Alert, StyleSheet, Text, TouchableOpacity } from 'react-native';
-import { Badge, Card, EmptyState, GhostButton, Loading, Row, Screen, SectionTitle } from '../../src/components/ui.tsx';
+import { Badge, Card, EmptyState, GhostButton, Loading, PhoneLink, PrimaryButton, Row, Screen, SectionTitle } from '../../src/components/ui.tsx';
 import { deleteCustomer, getCustomer } from '../../src/dao/customers.ts';
 import { listAppointments } from '../../src/dao/appointments.ts';
 import type { AppointmentListItem } from '../../src/dao/appointments.ts';
@@ -35,10 +35,16 @@ export default function CustomerDetailScreen() {
     <Screen back>
       <Card>
         <Text style={s.name}>{customer.name}</Text>
-        <Text style={s.meta}>电话：{customer.phone || '未填'}</Text>
+        <PhoneLink phone={customer.phone} label={customer.phone ? `电话：${customer.phone}（点击拨打）` : undefined} style={s.meta} />
         <Text style={s.meta}>地址：{customer.address || '未填'}</Text>
         {customer.note ? <Text style={s.meta}>备注：{customer.note}</Text> : null}
       </Card>
+
+      <PrimaryButton
+        title="给该客户记预约"
+        icon="calendar-outline"
+        onPress={() => router.push({ pathname: '/appointment/new', params: { customerId: id } })}
+      />
 
       <SectionTitle>历史预约</SectionTitle>
       {history.length === 0 ? <EmptyState text="暂无预约记录" /> : history.map((a) => (

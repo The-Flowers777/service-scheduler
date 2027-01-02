@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +14,7 @@ import {
   View,
   type KeyboardTypeOptions,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -274,6 +277,69 @@ export function EmptyState({ text, icon = 'calendar-clear-outline' }: { text: st
 export function Loading() {
   const { c } = useAppTheme();
   return <ActivityIndicator color={c.primary} style={styles.loading} />;
+}
+
+/** 拉起系统拨号盘；只保留数字与 +，失败时给出明确提示。 */
+export async function callPhone(phone: string): Promise<void> {
+  const digits = (phone ?? '').replace(/[^\d+]/g, '');
+  if (!digits) return;
+  try {
+    await Linking.openURL(`tel:${digits}`);
+  } catch {
+    Alert.alert('无法拨号', '当前设备不支持拨打电话，请手动复制号码');
+  }
+}
+
+/** 可点击拨号的电话展示组件；无号码时显示占位文本。 */
+export function PhoneLink({ phone, label, style }: {
+  phone: string | null | undefined;
+  label?: string;
+  style?: StyleProp<TextStyle>;
+}) {
+  const { c, fs } = useAppTheme();
+  const digits = (phone ?? '').replace(/[^\d+]/g, '');
+  if (!digits) return <Text style={[style, { color: c.muted }]}>{label ?? '未填电话'}</Text>;
+  return (
+    <TouchableOpacity
+      style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5 }}
+      onPress={() => { void callPhone(phone ?? ''); }}
+      accessibilityRole="button"
+      accessibilityLabel={`拨打 ${digits}`}
+    >
+      <Ionicons name="call-outline" size={fs(14)} color={c.primary} />
+      <Text style={[style, { color: c.primary, fontWeight: '600' }]}>{label ?? phone}</Text>
+    </TouchableOpacity>
+  );
+}
+
+/** 全 App 统一的右下悬浮加号（渐变 + Ionicons），避免各页面样式漂移。 */
+export function Fab({ onPress, label = '记预约', icon = 'add' }: {
+  onPress: () => void;
+  label?: string;
+  icon?: IconName;
+}) {
+  const { c, fs } = useAppTheme();
+  return (
+    <TouchableOpacity
+      style={{
+        width: 56, height: 56, borderRadius: 28, overflow: 'hidden',
+        shadowColor: c.shadow, shadowOpacity: 0.25,
+        shadowOffset: { width: 0, height: 4 }, shadowRadius: 10, elevation: 6,
+      }}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <LinearGradient
+        colors={[c.primary, c.primaryEnd]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{ width: 56, height: 56, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Ionicons name={icon} size={fs(30)} color={c.onPrimary} />
+      </LinearGradient>
+    </TouchableOpacity>
+  );
 }
 
 /** 静态样式仅保留与主题无关的 layout（row / loading）。 */

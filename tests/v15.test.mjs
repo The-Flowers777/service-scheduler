@@ -31,7 +31,7 @@ test('全 App 界面与 DAO 不再出现路线/路线序号字段', () => {
 });
 
 test('v2 迁移清理旧库路线序号列，新库无该列时安全跳过', async () => {
-  assert.equal(SCHEMA_VERSION, 2);
+  assert.equal(SCHEMA_VERSION, 3);
   const migration = MIGRATIONS.find((m) => m.version === 2);
   assert.ok(migration?.run, '应提供 v2 迁移');
 

@@ -166,7 +166,7 @@ export default function EditAppointmentScreen() {
   const onDeleteWhole = () => {
     Alert.alert(
       '删除整笔预约？',
-      `将同时删除 ${name} 的全部 ${detail.plan_count} 次上门记录，且不可恢复。`,
+      `将同时删除 ${name} 的全部 ${detail.plan_count} 次上门记录；进入回收站后 7 天内可恢复。`,
       [
         { text: '取消', style: 'cancel' },
         {

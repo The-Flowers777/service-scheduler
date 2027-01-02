@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import type { DayMarkTone } from '../domain/calendarMarks.ts';
 import { useAppTheme } from '../hooks/useAppTheme.ts';
 import { buildMonthGrid, dateKey, isSameDay } from '../utils/date.ts';
 
@@ -11,14 +12,16 @@ interface Props {
   monthTs: number;
   selectedDate: number;
   markedDays: Set<string>;
+  /** 可选：按状态分色（待收款 > 待服务 > 已完成），未提供时按 markedDays 统一金色。 */
+  dayTones?: Record<string, DayMarkTone>;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
   onSelectDate: (ts: number, inMonth: boolean) => void;
 }
 
-/** 完整月历：显示当月全部日期（含跨月补位），周一开头，支持预约打点与快速回今天。 */
-export function MonthCalendar({ monthTs, selectedDate, markedDays, onPrev, onNext, onToday, onSelectDate }: Props) {
+/** 完整月历：显示当月全部日期（含跨月补位），周一开头，支持状态分色打点与快速回今天。 */
+export function MonthCalendar({ monthTs, selectedDate, markedDays, dayTones, onPrev, onNext, onToday, onSelectDate }: Props) {
   const { c, fs, spacing, radius } = useAppTheme();
   const s = useMemo(() => StyleSheet.create({
     wrap: {
@@ -46,13 +49,26 @@ export function MonthCalendar({ monthTs, selectedDate, markedDays, onPrev, onNex
     daySelected: { color: c.onPrimary, fontWeight: '600' },
     dayToday: { color: c.accent, fontWeight: '700' },
     dot: { width: 5, height: 5, borderRadius: 3, marginTop: 2 },
-    dotMarked: { backgroundColor: c.gold },
+    dotMuted: { backgroundColor: c.gold },
+    dotTodo: { backgroundColor: c.primary },
+    dotDue: { backgroundColor: c.warning },
+    dotDone: { backgroundColor: c.success },
     dotSelected: { backgroundColor: c.onPrimary },
+    legend: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.md, paddingTop: spacing.xs, marginTop: 2, borderTopWidth: 1, borderTopColor: c.border },
+    legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    legendText: { color: c.muted, fontSize: fs(10) },
   }), [c, fs, spacing, radius]);
 
   const now = Date.now();
   const d = new Date(monthTs);
   const cells = useMemo(() => buildMonthGrid(d.getFullYear(), d.getMonth()), [d.getFullYear(), d.getMonth()]);
+
+  const dotStyleFor = (tone: DayMarkTone | undefined) => {
+    if (tone === 'due') return s.dotDue;
+    if (tone === 'todo') return s.dotTodo;
+    if (tone === 'done') return s.dotDone;
+    return s.dotMuted;
+  };
 
   return (
     <View style={s.wrap}>
@@ -80,7 +96,8 @@ export function MonthCalendar({ monthTs, selectedDate, markedDays, onPrev, onNex
           const key = dateKey(cell.ts);
           const selected = isSameDay(cell.ts, selectedDate);
           const today = isSameDay(cell.ts, now);
-          const marked = markedDays.has(key);
+          const tone = dayTones ? dayTones[key] : undefined;
+          const marked = dayTones ? Boolean(tone) : markedDays.has(key);
           return (
             <TouchableOpacity
               key={key}
@@ -98,11 +115,19 @@ export function MonthCalendar({ monthTs, selectedDate, markedDays, onPrev, onNex
                   <Text style={[s.day, !cell.inMonth && s.dayOut, today && s.dayToday]} numberOfLines={1}>{cell.day}</Text>
                 </View>
               )}
-              <View style={[s.dot, marked && s.dotMarked, selected && marked && s.dotSelected]} />
+              <View style={[s.dot, marked && dotStyleFor(tone), selected && marked && s.dotSelected]} />
             </TouchableOpacity>
           );
         })}
       </View>
+
+      {dayTones ? (
+        <View style={s.legend}>
+          <View style={s.legendItem}><View style={[s.dot, s.dotTodo]} /><Text style={s.legendText}>待服务</Text></View>
+          <View style={s.legendItem}><View style={[s.dot, s.dotDue]} /><Text style={s.legendText}>待收款</Text></View>
+          <View style={s.legendItem}><View style={[s.dot, s.dotDone]} /><Text style={s.legendText}>已完成</Text></View>
+        </View>
+      ) : null}
     </View>
   );
 }

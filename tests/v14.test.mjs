@@ -138,18 +138,28 @@ class EditableFakeDB {
   }
   async withTransactionAsync(cb) { return cb(); }
   async getFirstAsync(sql, ...p) {
-    if (sql.includes('SELECT * FROM service_visits WHERE id = ?')) return this.visits.find((v) => v.id === p[0]) ?? null;
-    if (sql.includes('SELECT * FROM appointments WHERE id = ?')) return this.appointments.find((a) => a.id === p[0]) ?? null;
+    if (sql.includes('SELECT * FROM service_visits WHERE id = ?')) return this.visits.find((v) => v.id === p[0] && v.deleted_at == null) ?? null;
+    if (sql.includes('SELECT * FROM appointments WHERE id = ?')) return this.appointments.find((a) => a.id === p[0] && a.deleted_at == null) ?? null;
     if (sql.includes('SELECT * FROM customers WHERE id = ?')) return this.customers.find((c) => c.id === p[0]) ?? null;
     return null;
   }
   async getAllAsync(sql, ...p) {
-    if (sql.includes('FROM service_visits WHERE appointment_id')) return this.visits.filter((v) => v.appointment_id === p[0]).sort((a, b) => a.visit_seq - b.visit_seq);
+    if (sql.includes('FROM service_visits WHERE appointment_id')) {
+      return this.visits.filter((v) => v.appointment_id === p[0] && v.deleted_at == null).sort((a, b) => a.visit_seq - b.visit_seq);
+    }
     return [];
   }
   async runAsync(sql, ...p) {
     if (sql.startsWith('INSERT INTO service_visits')) {
-      this.visits.push({ id: p[0], appointment_id: p[1], visit_seq: p[2], scheduled_at: p[3], status: 'planned', note: null });
+      this.visits.push({ id: p[0], appointment_id: p[1], visit_seq: p[2], scheduled_at: p[3], status: 'planned', note: null, deleted_at: null });
+    } else if (sql.startsWith('UPDATE service_visits SET deleted_at=?')) {
+      for (const v of this.visits) {
+        if (v.deleted_at != null) continue;
+        if (sql.includes('appointment_id=?') ? v.appointment_id === p[2] : v.id === p[2]) v.deleted_at = p[0];
+      }
+    } else if (sql.startsWith('UPDATE appointments SET deleted_at=?')) {
+      const a = this.appointments.find((item) => item.id === p[2] && item.deleted_at == null);
+      if (a) a.deleted_at = p[0];
     } else if (sql.startsWith('DELETE FROM service_visits WHERE id = ?')) {
       this.visits = this.visits.filter((v) => v.id !== p[0]);
     } else if (sql.startsWith('DELETE FROM appointments WHERE id = ?')) {
@@ -189,24 +199,27 @@ function seededEditableDB() {
   return db;
 }
 
-test('DAO 仅删一次：多天预约次数 3→2，服务记录与 end_at 同步', async () => {
+test('DAO 仅删一次：多天预约次数 3→2，服务记录与 end_at 同步（软删除）', async () => {
   const db = seededEditableDB();
   const res = await deleteVisitOnly(db, 'v3');
   assert.equal(res.remainingVisits, 2);
-  assert.equal(db.visits.length, 2);
+  assert.equal(db.visits.filter((v) => v.deleted_at == null).length, 2);
+  assert.ok(db.visits.find((v) => v.id === 'v3').deleted_at != null, '删除的记录应保留并打上 deleted_at');
   assert.equal(db.appointments[0].plan_count, 2);
   assert.equal(db.appointments[0].end_at, at(2026, 11, 22, 9));
   assert.equal(db.appointments[0].pay_status, 'not_due');
 });
 
-test('DAO 删除最后一条记录时整单一并删除', async () => {
+test('DAO 删除最后一条记录时整单进入回收站', async () => {
   const db = seededEditableDB();
   await deleteVisitOnly(db, 'v1');
   await deleteVisitOnly(db, 'v2');
   const res = await deleteVisitOnly(db, 'v3');
   assert.equal(res.remainingVisits, 0);
-  assert.equal(db.appointments.length, 0);
-  assert.equal(db.visits.length, 0);
+  assert.equal(db.appointments.filter((a) => a.deleted_at == null).length, 0);
+  assert.equal(db.visits.filter((v) => v.deleted_at == null).length, 0);
+  assert.ok(db.appointments[0].deleted_at != null);
+  assert.equal(db.visits.filter((v) => v.deleted_at != null).length, 3);
 });
 
 test('DAO 修改预约：改客户地址与扩展次数联动，已收款拒绝结构性修改', async () => {

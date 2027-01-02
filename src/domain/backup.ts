@@ -1,8 +1,8 @@
 import { TABLE_COLUMNS, TABLE_NAMES } from '../db/schema.ts';
 
-/** 备份格式版本：v2 对应 v1.5 之后的表结构；v1 备份仍可导入并自动剔除旧列。 */
-export const BACKUP_FORMAT_VERSION = 2;
-export const SUPPORTED_BACKUP_VERSIONS = [1, 2] as const;
+/** 备份格式版本：v3 对应软删除/回收站表结构；v1/v2 备份仍可导入并自动补齐或剔除列。 */
+export const BACKUP_FORMAT_VERSION = 3;
+export const SUPPORTED_BACKUP_VERSIONS = [1, 2, 3] as const;
 
 export interface BackupData {
   schemaVersion: number;
@@ -37,8 +37,8 @@ export function parseBackup(text: string): ParseBackupResult {
   }
   if (!parsed || typeof parsed !== 'object') return { ok: false, error: '备份文件结构不正确' };
   const obj = parsed as Partial<BackupData>;
-  if (!SUPPORTED_BACKUP_VERSIONS.includes(obj.schemaVersion as 1 | 2)) {
-    return { ok: false, error: `不支持的备份版本：${String(obj.schemaVersion)}（支持 v1 / v2）` };
+  if (!SUPPORTED_BACKUP_VERSIONS.includes(obj.schemaVersion as 1 | 2 | 3)) {
+    return { ok: false, error: `不支持的备份版本：${String(obj.schemaVersion)}（支持 v1 / v2 / v3）` };
   }
   if (!obj.tables || typeof obj.tables !== 'object') return { ok: false, error: '缺少 tables 字段' };
   for (const name of TABLE_NAMES) {

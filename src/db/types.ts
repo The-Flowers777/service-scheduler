@@ -41,6 +41,7 @@ export interface Appointment {
   paid_at: number | null;
   paid_cents: number | null;
   note: string | null;
+  deleted_at: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -54,6 +55,7 @@ export interface ServiceVisit {
   duration_min: number | null;
   status: VisitStatus;
   note: string | null;
+  deleted_at: number | null;
   created_at: number;
   updated_at: number;
 }

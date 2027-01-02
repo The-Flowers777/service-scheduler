@@ -11,6 +11,12 @@ import type { ServiceType } from '../../../src/db/types.ts';
 import { aiErrorText, isAiEndpointValid } from '../../../src/domain/ai.ts';
 import { useAppTheme } from '../../../src/hooks/useAppTheme.ts';
 import { pingAi } from '../../../src/services/aiClient.ts';
+import {
+  getScheduledReminderCount,
+  hasReminderPermission,
+  requestReminderPermission,
+  syncAppointmentReminders,
+} from '../../../src/services/notifications.ts';
 import { useSettingsStore } from '../../../src/store/settings.ts';
 import { FONT_SIZE_OPTIONS, THEME_MODE_OPTIONS } from '../../../src/theme.ts';
 import { formatCents, yuanToCents } from '../../../src/utils/money.ts';
@@ -25,9 +31,11 @@ export default function SettingsScreen() {
   const themeMode = useSettingsStore((st) => st.themeMode);
   const fontSize = useSettingsStore((st) => st.fontSize);
   const conflictMode = useSettingsStore((st) => st.conflictMode);
+  const remindersEnabled = useSettingsStore((st) => st.remindersEnabled);
   const setThemeMode = useSettingsStore((st) => st.setThemeMode);
   const setFontSize = useSettingsStore((st) => st.setFontSize);
   const setConflictMode = useSettingsStore((st) => st.setConflictMode);
+  const setRemindersEnabled = useSettingsStore((st) => st.setRemindersEnabled);
   const aiFillEnabled = useSettingsStore((st) => st.aiFillEnabled);
   const aiVoiceEnabled = useSettingsStore((st) => st.aiVoiceEnabled);
   const aiNoteEnabled = useSettingsStore((st) => st.aiNoteEnabled);
@@ -40,6 +48,8 @@ export default function SettingsScreen() {
   const setAiToken = useSettingsStore((st) => st.setAiToken);
   const [pingState, setPingState] = useState<'idle' | 'busy' | 'ok' | 'err'>('idle');
   const [pingText, setPingText] = useState('');
+  const [reminderPerm, setReminderPerm] = useState(false);
+  const [reminderCount, setReminderCount] = useState(0);
 
   const [types, setTypes] = useState<ServiceType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +62,24 @@ export default function SettingsScreen() {
     void listServiceTypes(db, true).then((data) => { setTypes(data); setLoading(false); });
   }, [db]);
 
-  useFocusEffect(useCallback(() => { reload(); return () => undefined; }, [reload]));
+  useFocusEffect(useCallback(() => {
+    reload();
+    void Promise.all([hasReminderPermission(), getScheduledReminderCount()]).then(([perm, count]) => {
+      setReminderPerm(perm);
+      setReminderCount(count);
+    });
+    return () => undefined;
+  }, [reload]));
+
+  const toggleReminders = async (on: boolean) => {
+    setRemindersEnabled(on);
+    if (on) {
+      const granted = await requestReminderPermission();
+      setReminderPerm(granted);
+    }
+    await syncAppointmentReminders(db, on, { requestPermission: false });
+    setReminderCount(await getScheduledReminderCount());
+  };
 
   const resetForm = () => { setName(''); setPrice('15'); setEditingId(null); };
 
@@ -85,7 +112,11 @@ export default function SettingsScreen() {
     try {
       const result = await pingAi({ endpoint: aiEndpoint.trim(), token: aiToken.trim() });
       setPingState('ok');
-      setPingText(`连接成功：文本整理${result.llm ? '可用' : '未配置'} · 语音识别${result.asr ? '可用' : '未配置'}`);
+      const missing = [
+        !result.llm ? '文本整理缺 LLM_API_KEY' : null,
+        !result.asr ? '语音识别缺 BAIDU_API_KEY（或 BAIDU_AK/SK）' : null,
+      ].filter(Boolean).join('；');
+      setPingText(`连接成功：文本整理${result.llm ? '可用' : '未配置'} · 语音识别${result.asr ? '可用' : '未配置'}${missing ? `。${missing}，补填后请重新部署函数` : ''}`);
     } catch (error) {
       setPingState('err');
       setPingText(aiErrorText(error));
@@ -210,9 +241,39 @@ export default function SettingsScreen() {
         <Text style={s.aiNote}>历史已完成或跳过的上门时间不会改动，也不参与冲突判定；已取消预约不视为撞单。</Text>
       </CollapsibleCard>
 
+      <GroupTitle icon="notifications-outline" title="上门提醒" />
+      <CollapsibleCard
+        icon="notifications-outline"
+        title="本地定时提醒"
+        subtitle={!remindersEnabled
+          ? '已关闭'
+          : reminderPerm ? `已授权 · 已排定 ${reminderCount} 条提醒` : '待授予系统通知权限'}
+      >
+        <Text style={s.hint}>无需联网或云推送：按手机本地排期，在上门当天 08:00 与上门前 1 小时各提醒一次；已完成、已跳过与已取消上门不提醒。</Text>
+        <Row>
+          <Chip label="开启提醒" selected={remindersEnabled} onPress={() => { void toggleReminders(true); }} />
+          <Chip label="关闭提醒" selected={!remindersEnabled} onPress={() => { void toggleReminders(false); }} />
+        </Row>
+        {remindersEnabled && !reminderPerm ? <Text style={s.aiNote}>当前未获得通知权限，点「开启提醒」授权后即可生效；也可在系统设置中允许通知。</Text> : null}
+        <Row style={{ marginTop: spacing.sm }}>
+          <GhostButton
+            title="立即同步提醒"
+            icon="refresh-outline"
+            onPress={() => { void syncAppointmentReminders(db, remindersEnabled, { requestPermission: true }).then(async () => {
+              setReminderPerm(await hasReminderPermission());
+              setReminderCount(await getScheduledReminderCount());
+            }); }}
+          />
+        </Row>
+        <Text style={s.aiNote}>采用系统约时投递（非精确闹钟），可能有数分钟误差；不会申请精确闹钟权限。</Text>
+      </CollapsibleCard>
+
       <GroupTitle icon="archive-outline" title="数据备份导出" />
       <CollapsibleCard icon="archive-outline" title="导入 / 导出与备份" subtitle="备份文件可随时恢复到本机">
         <GhostButton title="进入导入导出" icon="folder-open-outline" onPress={() => router.push('/backup')} />
+        <View style={{ height: 8 }} />
+        <GhostButton title="回收站（7 天内可恢复）" icon="trash-outline" onPress={() => router.push('/trash')} />
+        <Text style={s.aiNote}>删除的预约保留 7 天，可进入回收站一键恢复或彻底清除。</Text>
       </CollapsibleCard>
 
       <GroupTitle icon="information-circle-outline" title="关于 App" />
