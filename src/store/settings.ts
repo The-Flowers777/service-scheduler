@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import Storage from 'expo-sqlite/kv-store';
+import type { ConflictMode } from '../domain/conflict.ts';
 import type { FontSizeKey, ThemeMode } from '../theme.ts';
 
 /** 偏好设置持久化：主题模式 + 字号档位 + 云端 AI（可选、默认关闭），存于 expo-sqlite/kv-store（本地、离线可用）。 */
@@ -10,6 +11,7 @@ const KEY_AI_VOICE = 'pref.aiVoiceEnabled';
 const KEY_AI_NOTE = 'pref.aiNoteEnabled';
 const KEY_AI_ENDPOINT = 'pref.aiEndpoint';
 const KEY_AI_TOKEN = 'pref.aiToken';
+const KEY_CONFLICT = 'pref.conflictMode';
 
 function validMode(v: string | null): ThemeMode {
   return v === 'light' || v === 'dark' || v === 'system' ? v : 'dark';
@@ -22,10 +24,14 @@ function validBool(v: string | null, fallback: boolean): boolean {
   if (v === '0' || v === 'false') return false;
   return fallback;
 }
+function validConflictMode(v: string | null): ConflictMode {
+  return v === 'warn' ? 'warn' : 'block';
+}
 
 interface SettingsState {
   themeMode: ThemeMode;
   fontSize: FontSizeKey;
+  conflictMode: ConflictMode;
   aiFillEnabled: boolean;
   aiVoiceEnabled: boolean;
   aiNoteEnabled: boolean;
@@ -36,6 +42,7 @@ interface SettingsState {
   hydrateAi: () => Promise<void>;
   setThemeMode: (mode: ThemeMode) => void;
   setFontSize: (size: FontSizeKey) => void;
+  setConflictMode: (mode: ConflictMode) => void;
   setAiFillEnabled: (on: boolean) => void;
   setAiVoiceEnabled: (on: boolean) => void;
   setAiNoteEnabled: (on: boolean) => void;
@@ -46,6 +53,7 @@ interface SettingsState {
 export const useSettingsStore = create<SettingsState>((set) => ({
   themeMode: 'dark',
   fontSize: 'normal',
+  conflictMode: 'block',
   aiFillEnabled: false,
   aiVoiceEnabled: true,
   aiNoteEnabled: false,
@@ -55,8 +63,10 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   /** 在数据库初始化完成后调用，读出已保存偏好；失败时保留默认值。 */
   hydrate: async () => {
     try {
-      const [mode, font] = await Promise.all([Storage.getItemAsync(KEY_MODE), Storage.getItemAsync(KEY_FONT)]);
-      set({ themeMode: validMode(mode), fontSize: validFont(font), hydrated: true });
+      const [mode, font, conflict] = await Promise.all([
+        Storage.getItemAsync(KEY_MODE), Storage.getItemAsync(KEY_FONT), Storage.getItemAsync(KEY_CONFLICT),
+      ]);
+      set({ themeMode: validMode(mode), fontSize: validFont(font), conflictMode: validConflictMode(conflict), hydrated: true });
     } catch {
       set({ hydrated: true });
     }
@@ -89,6 +99,10 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setFontSize: (fontSize) => {
     void Storage.setItemAsync(KEY_FONT, fontSize).catch(() => undefined);
     set({ fontSize });
+  },
+  setConflictMode: (conflictMode) => {
+    void Storage.setItemAsync(KEY_CONFLICT, conflictMode).catch(() => undefined);
+    set({ conflictMode });
   },
   setAiFillEnabled: (aiFillEnabled) => {
     void Storage.setItemAsync(KEY_AI_FILL, aiFillEnabled ? '1' : '0').catch(() => undefined);

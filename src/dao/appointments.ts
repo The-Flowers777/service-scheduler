@@ -2,6 +2,7 @@ import type { SQLiteBindValue, SQLiteDatabase } from 'expo-sqlite';
 import type { Appointment, AppointmentDetail, AppointmentMode, CreateAppointmentInput, Customer, ServiceVisit } from '../db/types.ts';
 import { reconcileAfterDeleteOne, reconcileVisitPlan } from '../domain/appointmentEdit.ts';
 import { nextPayStatusOnCompletion } from '../domain/billing.ts';
+import { CONFLICT_WINDOW_MS, findVisitConflicts, formatVisitConflicts, type ConflictMode, type ExistingVisitSlot, type VisitConflict } from '../domain/conflict.ts';
 import { generateVisitTimes } from '../domain/schedule.ts';
 import { uid } from '../utils/id.ts';
 import { countRemaining, listVisits } from './serviceVisits.ts';
@@ -27,6 +28,63 @@ export interface VisitCompletion {
   remaining: number;
   usedCount: number;
   unchanged: boolean;
+}
+
+export class AppointmentConflictError extends Error {
+  readonly conflicts: VisitConflict[];
+  constructor(conflicts: VisitConflict[]) {
+    super(`预约时段冲突：${formatVisitConflicts(conflicts)}`);
+    this.name = 'AppointmentConflictError';
+    this.conflicts = conflicts;
+  }
+}
+
+export interface ConflictCheckOptions {
+  conflictMode?: ConflictMode;
+}
+
+/** 查询候选时间窗口内已有的上门记录（排除已取消预约与自身预约）。 */
+async function queryExistingSlots(
+  db: SQLiteDatabase,
+  times: number[],
+  excludeAppointmentId?: string,
+): Promise<ExistingVisitSlot[]> {
+  if (times.length === 0) return [];
+  const from = Math.min(...times) - CONFLICT_WINDOW_MS;
+  const to = Math.max(...times) + CONFLICT_WINDOW_MS;
+  const exclude = excludeAppointmentId ?? null;
+  return db.getAllAsync<ExistingVisitSlot>(
+    `SELECT v.id AS visit_id, v.appointment_id, v.scheduled_at, v.status,
+            c.name AS customer_name, a.service_type_name
+     FROM service_visits v
+     JOIN appointments a ON a.id = v.appointment_id
+     JOIN customers c ON c.id = a.customer_id
+     WHERE v.scheduled_at BETWEEN ? AND ?
+       AND a.status <> 'cancelled'
+       AND (? IS NULL OR v.appointment_id <> ?)
+     ORDER BY v.scheduled_at ASC`,
+    from, to, exclude, exclude,
+  );
+}
+
+/** 撞单预检：返回 ±30 分钟窗口内冲突；供 UI 在写入前做提示或拦截。 */
+export async function checkAppointmentConflicts(
+  db: SQLiteDatabase,
+  times: number[],
+  excludeAppointmentId?: string,
+): Promise<VisitConflict[]> {
+  return findVisitConflicts(times, await queryExistingSlots(db, times, excludeAppointmentId));
+}
+
+async function assertNoConflict(
+  db: SQLiteDatabase,
+  times: number[],
+  options: ConflictCheckOptions,
+  excludeAppointmentId?: string,
+): Promise<void> {
+  if (options.conflictMode === 'warn') return;
+  const conflicts = await checkAppointmentConflicts(db, times, excludeAppointmentId);
+  if (conflicts.length > 0) throw new AppointmentConflictError(conflicts);
 }
 
 const LIST_SELECT = `
@@ -104,14 +162,19 @@ export async function getAppointmentDetail(db: SQLiteDatabase, id: string): Prom
   return { ...row, visits };
 }
 
-/** 下单事务：预约单 + 按天生成的服务记录，一次成功或全部回滚。 */
-export async function createAppointment(db: SQLiteDatabase, input: CreateAppointmentInput): Promise<string> {
+/** 下单事务：预约单 + 按天生成的服务记录，一次成功或全部回滚；默认严格拦截撞单。 */
+export async function createAppointment(
+  db: SQLiteDatabase,
+  input: CreateAppointmentInput,
+  options: ConflictCheckOptions = {},
+): Promise<string> {
   const planCount = input.mode === 'single' ? 1 : Math.max(1, input.plan_count);
   const id = input.id ?? uid();
   const ts = Date.now();
   const times = generateVisitTimes(input.start_at, planCount, input.mode);
 
   await db.withTransactionAsync(async () => {
+    await assertNoConflict(db, times, options);
     await db.runAsync(
       `INSERT INTO appointments
         (id, customer_id, service_type_id, service_type_name, mode, start_at, end_at,
@@ -260,8 +323,13 @@ export interface UpdateAppointmentPatch {
   note?: string | null;
 }
 
-/** 修改预约：客户信息、服务类型、日期/次数与备注；已收款仅允许改联系方式/地址/备注。 */
-export async function updateAppointment(db: SQLiteDatabase, appointmentId: string, patch: UpdateAppointmentPatch): Promise<void> {
+/** 修改预约：客户信息、服务类型、日期/次数与备注；已收款仅允许改联系方式/地址/备注；待服务时段做撞单校验。 */
+export async function updateAppointment(
+  db: SQLiteDatabase,
+  appointmentId: string,
+  patch: UpdateAppointmentPatch,
+  options: ConflictCheckOptions = {},
+): Promise<void> {
   await db.withTransactionAsync(async () => {
     const appt = await getAppointment(db, appointmentId);
     if (!appt) throw new Error('预约不存在');
@@ -299,6 +367,13 @@ export async function updateAppointment(db: SQLiteDatabase, appointmentId: strin
         existing: visits, mode, planCount, startAt,
         paid: false, cancelled: appt.status === 'cancelled',
       });
+      // 仅校验待服务时段；已完成/已跳过的历史时间保持原样，不参与撞单判定。
+      const byId = new Map(visits.map((v) => [v.id, v]));
+      const candidateTimes = [
+        ...plan.keep.filter((v) => byId.get(v.id)?.status === 'planned').map((v) => v.scheduled_at),
+        ...plan.add.map((v) => v.scheduled_at),
+      ];
+      await assertNoConflict(db, candidateTimes, options, appointmentId);
       for (const v of plan.keep) {
         await db.runAsync(
           'UPDATE service_visits SET visit_seq=?, scheduled_at=?, updated_at=? WHERE id=?',

@@ -5,11 +5,14 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import Slider from '@react-native-community/slider';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Card, Chip, Field, GhostButton, Loading, PrimaryButton, Row, Screen } from '../../src/components/ui.tsx';
-import { deleteAppointment, getAppointmentDetail, updateAppointment } from '../../src/dao/appointments.ts';
+import { checkAppointmentConflicts, deleteAppointment, getAppointmentDetail, updateAppointment } from '../../src/dao/appointments.ts';
 import { listServiceTypes } from '../../src/dao/serviceTypes.ts';
 import type { AppointmentDetail, AppointmentMode, ServiceType } from '../../src/db/types.ts';
+import { reconcileVisitPlan } from '../../src/domain/appointmentEdit.ts';
+import { formatVisitConflicts } from '../../src/domain/conflict.ts';
 import { DATE_CHIPS, TIME_CHIPS, PLAN_MIN, PLAN_MAX } from '../../src/domain/options.ts';
 import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
+import { useSettingsStore } from '../../src/store/settings.ts';
 import { DAY_MS, formatDate, formatTime, startOfDay, timeAt } from '../../src/utils/date.ts';
 
 function fmtTime(hour: number, minute: number): string {
@@ -22,6 +25,7 @@ export default function EditAppointmentScreen() {
   const s = useMemo(() => makeStyles(c, fs, spacing), [c, fs, spacing]);
   const params = useLocalSearchParams<{ id: string }>();
   const id = String(params.id ?? '');
+  const conflictMode = useSettingsStore((st) => st.conflictMode);
 
   const [detail, setDetail] = useState<AppointmentDetail | null>(null);
   const [types, setTypes] = useState<ServiceType[]>([]);
@@ -100,28 +104,63 @@ export default function EditAppointmentScreen() {
   const onSave = async () => {
     if (!name.trim()) { Alert.alert('请填写客户姓名'); return; }
     if (!paid && !serviceTypeId) { Alert.alert('请选择服务类型'); return; }
-    setSaving(true);
-    try {
-      await updateAppointment(db, id, {
-        customerName: name.trim(),
-        customerPhone: phone.trim() || null,
-        customerAddress: address.trim() || null,
-        note: note.trim() || null,
-        ...(paid ? {} : {
-          serviceTypeId,
-          serviceTypeName: types.find((t) => t.id === serviceTypeId)?.name ?? detail.service_type_name,
-          priceCents: types.find((t) => t.id === serviceTypeId)?.default_price_cents ?? detail.price_cents,
-          startAt,
-          mode,
-          planCount: mode === 'multi' ? planCount : 1,
-        }),
+
+    // 仅对待服务时段做撞单预检，已完成/跳过的历史记录不参与。
+    let conflictText = '';
+    if (!paid) {
+      const plan = reconcileVisitPlan({
+        existing: detail.visits,
+        mode,
+        planCount: mode === 'multi' ? planCount : 1,
+        startAt,
+        paid: false,
+        cancelled: detail.status === 'cancelled',
       });
-      router.back();
-    } catch (error) {
-      Alert.alert('保存失败', error instanceof Error ? error.message : '请稍后重试');
-    } finally {
-      setSaving(false);
+      const byId = new Map(detail.visits.map((v) => [v.id, v]));
+      const candidateTimes = [
+        ...plan.keep.filter((v) => byId.get(v.id)?.status === 'planned').map((v) => v.scheduled_at),
+        ...plan.add.map((v) => v.scheduled_at),
+      ];
+      conflictText = formatVisitConflicts(await checkAppointmentConflicts(db, candidateTimes, id));
     }
+    if (conflictText && conflictMode === 'block') {
+      Alert.alert('预约时段冲突', `${conflictText}\n\n同一时段前后 30 分钟内已有上门，请调整日期或时间。`, [{ text: '知道了' }]);
+      return;
+    }
+
+    const doSave = async () => {
+      setSaving(true);
+      try {
+        await updateAppointment(db, id, {
+          customerName: name.trim(),
+          customerPhone: phone.trim() || null,
+          customerAddress: address.trim() || null,
+          note: note.trim() || null,
+          ...(paid ? {} : {
+            serviceTypeId,
+            serviceTypeName: types.find((t) => t.id === serviceTypeId)?.name ?? detail.service_type_name,
+            priceCents: types.find((t) => t.id === serviceTypeId)?.default_price_cents ?? detail.price_cents,
+            startAt,
+            mode,
+            planCount: mode === 'multi' ? planCount : 1,
+          }),
+        }, { conflictMode });
+        router.back();
+      } catch (error) {
+        Alert.alert('保存失败', error instanceof Error ? error.message : '请稍后重试');
+      } finally {
+        setSaving(false);
+      }
+    };
+
+    if (conflictText) {
+      Alert.alert('预约时段冲突提醒', `${conflictText}\n\n仍要保存修改吗？`, [
+        { text: '返回修改', style: 'cancel' },
+        { text: '仍要保存', style: 'destructive', onPress: () => { void doSave(); } },
+      ]);
+      return;
+    }
+    await doSave();
   };
 
   const onDeleteWhole = () => {

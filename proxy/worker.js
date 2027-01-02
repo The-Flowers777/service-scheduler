@@ -1,22 +1,29 @@
 /**
- * ServiceScheduler 云端 AI 代理（Cloudflare Worker，免费计划即可）。
+ * ServiceScheduler 云端 AI 代理 —— 腾讯云云函数 SCF（Web 函数 / Node.js 20）版。
  *
- * 作用：把 App 端的最小化请求转发给 ASR 与免费/低价 LLM，厂商密钥只保存在 Worker 环境变量中，
+ * 作用：把 App 端的最小化请求转发给 ASR 与免费/低价 LLM，厂商密钥只保存在云函数环境变量中，
  * 绝不进入 APK。未配置 LLM 时仅提供语音转文字；未配置 ASR 时仅提供文本智能填充。
  *
- * 部署：
- *   1. 打开 https://dash.cloudflare.com → Workers & Pages → Create Worker，粘贴本文件；
- *   2. Settings → Variables and Secrets 添加：
- *        AI_TOKEN      （必填，自定义一串随机口令，App 设置页填写同一个）
- *        LLM_API_KEY   （智谱开放平台 Key；免费模型 GLM-4-Flash）
+ * 部署（国内直连，Cloudflare 不可达时推荐）：
+ *   1. 腾讯云控制台 https://console.cloud.tencent.com/scf → 函数服务 → 新建 →
+ *      选「Web 函数」、运行环境 Node.js 20、提交方式「在线编辑」，把本文件全文覆盖粘贴到默认入口 app.js
+ *      （以 scf_bootstrap 指向的启动文件为准；本文件自带 9000 端口 HTTP Server，无需胶水文件）；
+ *   2. 函数配置 → 环境变量，添加：
+ *        AI_TOKEN      （必填，自定义随机口令，App 设置页填写同一个）
+ *        LLM_API_KEY   （智谱开放平台「模型标准 API」Key；免费模型 GLM-4-Flash）
  *        LLM_BASE_URL  （可选，默认 https://open.bigmodel.cn/api/paas/v4/chat/completions）
  *        LLM_MODEL     （可选，默认 glm-4-flash）
- *        BAIDU_API_KEY （可选，百度智能云语音 API Key，开短语音识别）
+ *        BAIDU_API_KEY （可选，百度智能云短语音识别 API Key，bce-v3/ 开头）
  *        BAIDU_AK / BAIDU_SK（可选，老版鉴权，二选一）
- *   3. 保存部署，把形如 https://xxx.workers.dev 的地址和 AI_TOKEN 填入 App 设置页「云端 AI」。
+ *   3. 将函数「超时时间」设为 30 秒（默认 3 秒不足以等待智谱/百度响应）；
+ *   4. 保存后在「HTTP 访问服务」获取形如 https://xxx.app.tencentyun.com/... 的访问地址，
+ *      把它和 AI_TOKEN 填入 App 设置页「云端 AI」。
  *
- * 隐私：本 Worker 不落盘、不打印请求体；仅向所配置的厂商转发当次请求。
+ * 隐私：本函数不落盘、不打印请求体；仅向所配置的厂商转发当次请求。
+ * 兼容性：核心 handleRequest 使用标准 Fetch API，与 proxy/worker.cloudflare.js 完全等价。
  */
+
+const http = require('node:http');
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -31,6 +38,7 @@ const DEFAULT_LLM_MODEL = 'glm-4-flash';
 const BAIDU_ASR_URL = 'https://vop.baidu.com/server_api';
 const MAX_TEXT = 1000;
 const MAX_AUDIO_B64 = 2_000_000;
+const MAX_BODY_BYTES = 3_000_000;
 
 let baiduTokenCache = { token: '', expiresAt: 0 };
 
@@ -165,37 +173,89 @@ async function note(env, body) {
   return json({ note: typeof result.note === 'string' ? result.note : '', engine: 'llm' });
 }
 
-export default {
-  async fetch(request, env) {
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (request.method !== 'POST') return fail('METHOD_NOT_ALLOWED', 405);
+/**
+ * 标准 Fetch API 入口：与 Cloudflare Worker 版完全一致。
+ * @param {Request} request
+ * @param {Record<string, string | undefined>} env
+ * @returns {Promise<Response>}
+ */
+async function handleRequest(request, env) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  if (request.method !== 'POST') return fail('METHOD_NOT_ALLOWED', 405);
 
-    if (!env.AI_TOKEN) return fail('SERVER_NOT_CONFIGURED', 500);
-    const auth = request.headers.get('Authorization') || '';
-    const supplied = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-    if (!safeEqual(supplied, env.AI_TOKEN)) return fail('UNAUTHORIZED', 401);
+  if (!env.AI_TOKEN) return fail('SERVER_NOT_CONFIGURED', 500);
+  const auth = request.headers.get('Authorization') || '';
+  const supplied = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!safeEqual(supplied, env.AI_TOKEN)) return fail('UNAUTHORIZED', 401);
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return fail('BAD_JSON', 400);
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail('BAD_JSON', 400);
+  }
+  const mode = body?.mode;
+  try {
+    if (mode === 'ping') {
+      return json({ ok: true, llm: Boolean(env.LLM_API_KEY), asr: Boolean(env.BAIDU_API_KEY || (env.BAIDU_AK && env.BAIDU_SK)) });
     }
-    const mode = body?.mode;
-    try {
-      if (mode === 'ping') {
-        return json({ ok: true, llm: Boolean(env.LLM_API_KEY), asr: Boolean(env.BAIDU_API_KEY || (env.BAIDU_AK && env.BAIDU_SK)) });
+    if (mode === 'transcribe') return await transcribe(env, body);
+    if (mode === 'fill') return await fill(env, body);
+    if (mode === 'note') return await note(env, body);
+    return fail('UNKNOWN_MODE', 400);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : 'INTERNAL';
+    if (code === 'LLM_NOT_CONFIGURED' || code === 'ASR_NOT_CONFIGURED') return fail(code, 503);
+    if (code === 'LLM_BAD_JSON' || code === 'LLM_EMPTY') return fail('AI_BAD_SCHEMA', 502);
+    if (code.startsWith('ASR_')) return fail(code === 'ASR_BAD_AUDIO' ? 'ASR_FAILED' : code, 502);
+    return fail('AI_UPSTREAM', 502);
+  }
+}
+
+// 腾讯云 SCF Web 函数固定监听 0.0.0.0:9000；PORT 仅用于本地开发与自动化测试覆盖。
+const PORT = Number(process.env.PORT) || 9000;
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        res.writeHead(413, CORS);
+        res.end(JSON.stringify({ error: 'BODY_TOO_LARGE', detail: '' }));
+        return;
       }
-      if (mode === 'transcribe') return await transcribe(env, body);
-      if (mode === 'fill') return await fill(env, body);
-      if (mode === 'note') return await note(env, body);
-      return fail('UNKNOWN_MODE', 400);
-    } catch (error) {
-      const code = error instanceof Error ? error.message : 'INTERNAL';
-      if (code === 'LLM_NOT_CONFIGURED' || code === 'ASR_NOT_CONFIGURED') return fail(code, 503);
-      if (code === 'LLM_BAD_JSON' || code === 'LLM_EMPTY') return fail('AI_BAD_SCHEMA', 502);
-      if (code.startsWith('ASR_')) return fail(code === 'ASR_BAD_AUDIO' ? 'ASR_FAILED' : code, 502);
-      return fail('AI_UPSTREAM', 502);
+      chunks.push(chunk);
     }
-  },
-};
+    const body = Buffer.concat(chunks);
+    const headers = {};
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (typeof value === 'string') headers[key] = value;
+      else if (Array.isArray(value)) headers[key] = value.join(', ');
+    }
+    const init = { method: req.method, headers };
+    if (req.method !== 'GET' && req.method !== 'HEAD' && body.length > 0) init.body = body;
+    const response = await handleRequest(new Request(`http://127.0.0.1:${PORT}${req.url || '/'}`, init), process.env);
+    const outHeaders = {};
+    response.headers.forEach((value, key) => {
+      if (response.status !== 204) outHeaders[key] = value;
+      else if (key.toLowerCase().startsWith('access-control-')) outHeaders[key] = value;
+    });
+    res.writeHead(response.status, outHeaders);
+    if (response.status === 204 || response.status === 304) {
+      res.end();
+      return;
+    }
+    res.end(Buffer.from(await response.arrayBuffer()));
+  } catch {
+    res.writeHead(500, CORS);
+    res.end(JSON.stringify({ error: 'INTERNAL', detail: '' }));
+  }
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[service-scheduler-ai] Web function listening on 0.0.0.0:${PORT}`);
+});
+
+module.exports = { handleRequest, server };

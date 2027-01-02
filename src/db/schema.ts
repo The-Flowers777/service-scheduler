@@ -83,3 +83,12 @@ export const TABLE_NAMES = [
   'service_visits',
   'meta',
 ] as const;
+
+/** 各表当前列名白名单，用于备份导入时过滤未知或已废弃列。 */
+export const TABLE_COLUMNS: Record<(typeof TABLE_NAMES)[number], readonly string[]> = {
+  customers: ['id', 'name', 'phone', 'address', 'note', 'created_at', 'updated_at'],
+  service_types: ['id', 'name', 'default_price_cents', 'default_duration_min', 'color', 'sort_order', 'active', 'created_at', 'updated_at'],
+  appointments: ['id', 'customer_id', 'service_type_id', 'service_type_name', 'mode', 'start_at', 'end_at', 'plan_count', 'used_count', 'price_cents', 'status', 'pay_status', 'paid_at', 'paid_cents', 'note', 'created_at', 'updated_at'],
+  service_visits: ['id', 'appointment_id', 'visit_seq', 'scheduled_at', 'actual_start', 'duration_min', 'status', 'note', 'created_at', 'updated_at'],
+  meta: ['key', 'value'],
+};

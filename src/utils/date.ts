@@ -64,6 +64,18 @@ export function dateKey(ts: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** 把路由传入的 YYYY-MM-DD 转成相对今天的天数偏移；格式非法返回 null。 */
+export function dateOffsetFromKey(key: string, now: number = Date.now()): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(year, month - 1, day);
+  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
+  return Math.round((startOfDay(d.getTime()) - startOfDay(now)) / DAY_MS);
+}
+
 export function startOfMonth(ts: number): number {
   const d = new Date(ts);
   return new Date(d.getFullYear(), d.getMonth(), 1).getTime();

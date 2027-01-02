@@ -1,22 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import Slider from '@react-native-community/slider';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Card, Chip, Field, GhostButton, PrimaryButton, Row, Screen } from '../../src/components/ui.tsx';
-import { createAppointment } from '../../src/dao/appointments.ts';
+import { checkAppointmentConflicts, createAppointment } from '../../src/dao/appointments.ts';
 import { createCustomer, findCustomerByPhone } from '../../src/dao/customers.ts';
 import { listServiceTypes } from '../../src/dao/serviceTypes.ts';
 import type { AppointmentMode, ServiceType } from '../../src/db/types.ts';
+import { formatVisitConflicts } from '../../src/domain/conflict.ts';
 import { parseQuickText, type ParsedAppointment } from '../../src/domain/parser.ts';
+import { generateVisitTimes } from '../../src/domain/schedule.ts';
 import { aiConfigReady, aiErrorText, noteRejectText } from '../../src/domain/ai.ts';
 import { DATE_CHIPS, TIME_CHIPS, PLAN_MIN, PLAN_MAX, PLAN_DEFAULT } from '../../src/domain/options.ts';
 import { useAppTheme } from '../../src/hooks/useAppTheme.ts';
 import { useVoiceRecorder } from '../../src/hooks/useVoiceRecorder.ts';
 import { aiFill, aiNote, transcribeAudio } from '../../src/services/aiClient.ts';
 import { useSettingsStore } from '../../src/store/settings.ts';
-import { DAY_MS, startOfDay, timeAt } from '../../src/utils/date.ts';
+import { DAY_MS, dateOffsetFromKey, formatDate, startOfDay, timeAt } from '../../src/utils/date.ts';
 
 function fmtTime(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
@@ -26,9 +28,10 @@ export default function NewAppointmentScreen() {
   const db = useSQLiteContext();
   const { c, fs, spacing } = useAppTheme();
   const s = useMemo(() => makeStyles(c, fs, spacing), [c, fs, spacing]);
+  const params = useLocalSearchParams<{ date?: string }>();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [dateOffset, setDateOffset] = useState(0);
+  const [dateOffset, setDateOffset] = useState(() => dateOffsetFromKey(String(params.date ?? '')) ?? 0);
   const [hour, setHour] = useState(6);
   const [minute, setMinute] = useState(0);
   const [address, setAddress] = useState('');
@@ -43,6 +46,7 @@ export default function NewAppointmentScreen() {
   const [busy, setBusy] = useState<'' | 'asr' | 'fill' | 'note'>('');
   const [aiHint, setAiHint] = useState('');
 
+  const conflictMode = useSettingsStore((st) => st.conflictMode);
   const aiFillEnabled = useSettingsStore((st) => st.aiFillEnabled);
   const aiVoiceEnabled = useSettingsStore((st) => st.aiVoiceEnabled);
   const aiNoteEnabled = useSettingsStore((st) => st.aiNoteEnabled);
@@ -68,6 +72,18 @@ export default function NewAppointmentScreen() {
       setAddress(customer.address ?? '');
     });
   }, [db, phone]);
+
+  const openDatePicker = () => {
+    DateTimePickerAndroid.open({
+      mode: 'date',
+      value: new Date(timeAt(Date.now() + dateOffset * DAY_MS, hour, minute)),
+      onChange: (event, date) => {
+        if (event.type === 'set' && date) {
+          setDateOffset(Math.round((startOfDay(date.getTime()) - startOfDay(Date.now())) / DAY_MS));
+        }
+      },
+    });
+  };
 
   const openTimePicker = () => {
     DateTimePickerAndroid.open({
@@ -180,30 +196,53 @@ export default function NewAppointmentScreen() {
 
   const onParse = () => { void runFill(quickText); };
 
+  const showSaveError = (error: unknown) => {
+    Alert.alert('保存失败', error instanceof Error ? error.message : '请稍后重试');
+  };
+
   const onSave = async () => {
     if (!name.trim()) { Alert.alert('请填写客户姓名'); return; }
     if (!serviceTypeId) { Alert.alert('请选择服务类型'); return; }
-    let customerId = matchedCustomerId;
-    if (!customerId) {
-      customerId = await createCustomer(db, {
-        name: name.trim(),
-        phone: phone.trim() || null,
-        address: address.trim() || null,
-      });
+    const times = generateVisitTimes(startAt, mode === 'multi' ? planCount : 1, mode);
+    const conflicts = await checkAppointmentConflicts(db, times);
+    const detail = formatVisitConflicts(conflicts);
+
+    const doSave = async () => {
+      let customerId = matchedCustomerId;
+      if (!customerId) {
+        customerId = await createCustomer(db, {
+          name: name.trim(),
+          phone: phone.trim() || null,
+          address: address.trim() || null,
+        });
+      }
+      const type = types.find((t) => t.id === serviceTypeId);
+      await createAppointment(db, {
+        customer_id: customerId,
+        service_type_id: serviceTypeId,
+        service_type_name: type?.name ?? '未分类',
+        mode,
+        start_at: startAt,
+        end_at: mode === 'multi' ? startAt + (planCount - 1) * DAY_MS : null,
+        plan_count: mode === 'multi' ? planCount : 1,
+        price_cents: type?.default_price_cents ?? 0,
+        note: note.trim() || null,
+      }, { conflictMode });
+      router.back();
+    };
+
+    if (conflicts.length > 0 && conflictMode === 'block') {
+      Alert.alert('预约时段冲突', `${detail}\n\n同一时段前后 30 分钟内已有上门，请调整日期或时间。`, [{ text: '知道了' }]);
+      return;
     }
-    const type = types.find((t) => t.id === serviceTypeId);
-    await createAppointment(db, {
-      customer_id: customerId,
-      service_type_id: serviceTypeId,
-      service_type_name: type?.name ?? '未分类',
-      mode,
-      start_at: startAt,
-      end_at: mode === 'multi' ? startAt + (planCount - 1) * DAY_MS : null,
-      plan_count: mode === 'multi' ? planCount : 1,
-      price_cents: type?.default_price_cents ?? 0,
-      note: note.trim() || null,
-    });
-    router.back();
+    if (conflicts.length > 0) {
+      Alert.alert('预约时段冲突提醒', `${detail}\n\n仍要保存这笔预约吗？`, [
+        { text: '返回修改', style: 'cancel' },
+        { text: '仍要保存', style: 'destructive', onPress: () => { void doSave().catch(showSaveError); } },
+      ]);
+      return;
+    }
+    await doSave().catch(showSaveError);
   };
 
   return (
@@ -219,7 +258,9 @@ export default function NewAppointmentScreen() {
         <Text style={s.label}>日期</Text>
         <Row>
           {DATE_CHIPS.map((label, idx) => <Chip key={label} label={label} selected={dateOffset === idx} onPress={() => setDateOffset(idx)} />)}
+          <Chip label="自选日期" selected={dateOffset < 0 || dateOffset > 2} onPress={openDatePicker} icon="calendar-outline" />
         </Row>
+        <Text style={s.selectedDay}>上门日期：{formatDate(startAt)}（{['日', '一', '二', '三', '四', '五', '六'][new Date(startAt).getDay()]}）</Text>
 
         <Text style={s.label}>时间</Text>
         <Row>
@@ -312,6 +353,7 @@ function makeStyles(c: ReturnType<typeof useAppTheme>['c'], fs: (n: number) => n
     half: { flex: 1 },
     label: { color: c.muted, fontSize: fs(12), marginTop: spacing.sm, marginBottom: 4 },
     hint: { color: c.success, fontSize: fs(12), marginBottom: spacing.xs },
+    selectedDay: { color: c.accent, fontSize: fs(12), marginTop: 4 },
     timePicker: { alignSelf: 'flex-start', paddingVertical: 2, marginBottom: spacing.xs },
     timePickerText: { color: c.primary, fontSize: fs(13) },
     divider: { height: 1, backgroundColor: c.border, marginVertical: spacing.sm },

@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,7 +15,8 @@ import { useSettingsStore } from '../../../src/store/settings.ts';
 import { FONT_SIZE_OPTIONS, THEME_MODE_OPTIONS } from '../../../src/theme.ts';
 import { formatCents, yuanToCents } from '../../../src/utils/money.ts';
 
-const APP_VERSION = 'v1.4.0';
+/** 版本随 app.json 自动变化，避免设置页版本号与实际 APK 漂移。 */
+const APP_VERSION = `v${Constants.expoConfig?.version ?? '1.6.0'}`;
 
 export default function SettingsScreen() {
   const db = useSQLiteContext();
@@ -22,8 +24,10 @@ export default function SettingsScreen() {
   const s = makeStyles(c, fs, spacing, radius);
   const themeMode = useSettingsStore((st) => st.themeMode);
   const fontSize = useSettingsStore((st) => st.fontSize);
+  const conflictMode = useSettingsStore((st) => st.conflictMode);
   const setThemeMode = useSettingsStore((st) => st.setThemeMode);
   const setFontSize = useSettingsStore((st) => st.setFontSize);
+  const setConflictMode = useSettingsStore((st) => st.setConflictMode);
   const aiFillEnabled = useSettingsStore((st) => st.aiFillEnabled);
   const aiVoiceEnabled = useSettingsStore((st) => st.aiVoiceEnabled);
   const aiNoteEnabled = useSettingsStore((st) => st.aiNoteEnabled);
@@ -183,13 +187,27 @@ export default function SettingsScreen() {
         </Row>
         <Text style={s.aiHint}>只把口述整理成规范服务记录，不提供诊断、治疗方案或用药建议；涉及医疗处置仅提示遵医嘱。</Text>
 
-        <Field compact label="代理服务地址" value={aiEndpoint} onChangeText={(v) => { setAiEndpoint(v); setPingState('idle'); setPingText(''); }} placeholder="https://xxx.workers.dev" keyboardType="url" autoCapitalize="none" />
+        <Field compact label="代理服务地址" value={aiEndpoint} onChangeText={(v) => { setAiEndpoint(v); setPingState('idle'); setPingText(''); }} placeholder="https://xxxx.<地域>.app.tencentyun.com" keyboardType="url" autoCapitalize="none" />
         <Field compact label="访问口令" value={aiToken} onChangeText={(v) => { setAiToken(v); setPingState('idle'); setPingText(''); }} placeholder="与代理 AI_TOKEN 一致" secure autoCapitalize="none" />
         <Row>
           <GhostButton title={pingState === 'busy' ? '连接中…' : '测试连接'} icon="flash-outline" onPress={() => { void testConnection(); }} />
         </Row>
         {pingText ? <Text style={[s.aiHint, { color: pingState === 'err' ? c.danger : c.success }]}>{pingText}</Text> : null}
-        <Text style={s.aiNote}>厂商密钥只保存在你自建的代理（仓库 proxy/worker.js，可免费部署到 Cloudflare Workers）；App 与仓库均不内置 Key。仅上传当次口述的一句话或短录音，不上传客户档案、病史与金额。</Text>
+        <Text style={s.aiNote}>厂商密钥只保存在你自建的代理（仓库 proxy/worker.js，部署为腾讯云 SCF Web 函数并开启「函数 URL」）；App 与仓库均不内置 Key。仅上传当次口述的一句话或短录音，不上传客户档案、病史与金额。</Text>
+      </CollapsibleCard>
+
+      <GroupTitle icon="alert-circle-outline" title="预约防冲突" />
+      <CollapsibleCard
+        icon="alert-circle-outline"
+        title="时段冲突校验"
+        subtitle={conflictMode === 'block' ? '严格拦截 · 前后 30 分钟' : '仅提醒 · 可确认后保存'}
+      >
+        <Text style={s.hint}>新建或修改预约时，若同一时段前后 30 分钟内已有上门，会列出冲突客户与时间，避免撞单。</Text>
+        <Row>
+          <Chip label="严格拦截" selected={conflictMode === 'block'} onPress={() => setConflictMode('block')} />
+          <Chip label="仅提醒" selected={conflictMode === 'warn'} onPress={() => setConflictMode('warn')} />
+        </Row>
+        <Text style={s.aiNote}>历史已完成或跳过的上门时间不会改动，也不参与冲突判定；已取消预约不视为撞单。</Text>
       </CollapsibleCard>
 
       <GroupTitle icon="archive-outline" title="数据备份导出" />

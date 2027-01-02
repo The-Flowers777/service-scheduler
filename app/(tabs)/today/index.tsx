@@ -13,7 +13,7 @@ import { payStatusLabel } from '../../../src/domain/billing.ts';
 import { isAppointmentCompleted, sortDayAppointments } from '../../../src/domain/listOrder.ts';
 import { useAppTheme } from '../../../src/hooks/useAppTheme.ts';
 import { seriesColor } from '../../../src/theme.ts';
-import { endOfDay, endOfMonth, formatDate, formatTime, startOfDay, startOfMonth, addMonths } from '../../../src/utils/date.ts';
+import { dateKey, endOfDay, endOfMonth, formatDate, formatTime, startOfDay, startOfMonth, addMonths } from '../../../src/utils/date.ts';
 
 const WEEKDAY_NAMES = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -101,7 +101,12 @@ export default function TodayScreen() {
   return (
     <Screen
       fab={
-        <TouchableOpacity style={s.fab} onPress={() => router.push('/appointment/new')} accessibilityRole="button" accessibilityLabel="记预约">
+        <TouchableOpacity
+          style={s.fab}
+          onPress={() => router.push({ pathname: '/appointment/new', params: { date: dateKey(selectedDate) } })}
+          accessibilityRole="button"
+          accessibilityLabel={`为 ${formatDate(selectedDate)} 记预约`}
+        >
           <LinearGradient colors={[c.primary, c.primaryEnd]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.fabInner}>
             <Ionicons name="add" size={30} color={c.onPrimary} />
           </LinearGradient>
